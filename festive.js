@@ -15,7 +15,7 @@ if(now.getMonth()==11||(now.getMonth()==0&&now.getDate()<=6)){
 @keyframes sway{50%{transform:rotate(4deg)}}@keyframes spark{0%,100%{opacity:0;transform:scale(.4)}50%{opacity:1;transform:scale(1.1) rotate(45deg)}}
 nav{background-image:linear-gradient(170deg,#c6283822,transparent 35%,#1f8f4e1f)!important}
 #frost{inset:0;box-shadow:inset 0 0 90px #9fd0ff1c;z-index:49}
-.brand{position:relative}.hat{position:absolute;width:30px;top:-11px;left:1px;transform:rotate(-24deg);pointer-events:none}
+.brand{position:relative}.hat{width:38px;height:38px;flex:none;pointer-events:none}.brand .logo{min-width:0;max-width:118px!important}
 body.mini #scene,body.mini .hat{display:none}@media(max-height:780px){#scene{display:none}}
 @media(prefers-reduced-motion:reduce){.xmas,.xmas *{animation:none!important}}`;
  document.head.append(css);
@@ -31,7 +31,7 @@ body.mini #scene,body.mini .hat{display:none}@media(max-height:780px){#scene{dis
  const scene=add('div','scene');
  scene.innerHTML='<div class="halo"></div><div class="mound"></div><img class="t" src="tree.png" alt=""><img class="m" src="snowman.png" alt=""><img class="g1" src="gift.png" alt=""><img class="g2" src="gift.png" alt="">'+Array.from({length:7},(_,i)=>`<i style="left:${62+(i*37)%90}px;top:${18+(i*53)%96}px;animation-delay:-${i*.45}s">✦</i>`).join('');
  // Santa hat on the sidebar logo, put back whenever the sidebar is redrawn
- const hat=()=>{const b=document.querySelector('.brand');if(b&&!b.querySelector('.hat'))b.insertAdjacentHTML('beforeend','<img class="hat" src="hat.png" alt="">')};
+ const hat=()=>{const b=document.querySelector('.brand');if(b&&!b.querySelector('.hat'))b.insertAdjacentHTML('afterbegin','<img class="hat" src="icon-xmas.png" alt="">')};
  new MutationObserver(hat).observe(document.querySelector('nav'),{childList:true});hat();
  add('div','frost');
  const greet=()=>{const h=document.querySelector('main h1');if(h&&/^Good /.test(h.textContent))h.textContent=h.textContent.replace(/^Good \w+/,'Merry Christmas')};

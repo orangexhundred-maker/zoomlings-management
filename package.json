@@ -21,7 +21,7 @@
    "*.png"
   ],
   "win": {
-   "icon": "icon.png"
+   "icon": "icon-xmas.png"
   },
   "nsis": {
    "oneClick": false,

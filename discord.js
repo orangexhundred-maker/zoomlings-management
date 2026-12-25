@@ -6,7 +6,7 @@ const send=(op,data)=>{const body=Buffer.from(JSON.stringify(data)),head=Buffer.
 const art='https://raw.githubusercontent.com/orangexhundred-maker/zoomlings-management/main/';
 let current=null;
 const show=()=>send(1,{cmd:'SET_ACTIVITY',nonce:String(Date.now()),args:{pid:process.pid,
- activity:current?{assets:{large_image:art+'icon-xmas.png',large_text:'Zoomlings'}}:undefined}});
+ activity:current?{assets:{large_image:art+'icon-xmas.png?v=2',large_text:'Zoomlings'}}:undefined}});
 exports.status=page=>{if(!APP_ID||process.platform!='win32')return;current=page;
  if(!sock){sock=net.connect('\\\\?\\pipe\\discord-ipc-0',()=>send(0,{v:1,client_id:APP_ID}));
   sock.on('data',()=>{if(!ready){ready=true;show()}});sock.on('error',()=>{});sock.on('close',()=>{sock=null;ready=false});return}
