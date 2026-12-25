@@ -1,0 +1,27 @@
+// Sign-in and data access. Tokens stay in memory in the main process only.
+const http=require('http'),crypto=require('crypto'),{url,key}=require('./config');
+let session,server;
+async function call(path,{method='GET',body,headers={}}={}){
+ const r=await fetch(url+path,{method,body:body&&JSON.stringify(body),headers:{apikey:key,'Content-Type':'application/json',...(session&&{Authorization:'Bearer '+session.access_token}),...headers}});
+ const t=await r.text(),j=t?JSON.parse(t):null;if(!r.ok)throw Error(j?.msg||j?.message||j?.error_description||'Request failed ('+r.status+')');return j}
+const keep=s=>{session={...s,expires:Date.now()+(s.expires_in-60)*1000}};
+async function fresh(){if(!session)throw Error('Not signed in');if(Date.now()>session.expires){const {refresh_token}=session;session=null;
+ try{keep(await call('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token}}))}catch(e){session={refresh_token,expires:0};throw e}}}
+const browser=open=>new Promise((resolve,reject)=>{server?.close();
+ const verifier=crypto.randomBytes(32).toString('base64url'),redirect='http://127.0.0.1:53134/callback';
+ const done=(e,v)=>{clearTimeout(timer);server.close();e?reject(e):resolve(v)};
+ server=http.createServer((q,res)=>{const u=new URL(q.url,redirect),code=u.searchParams.get('code');if(u.pathname!=='/callback'){res.writeHead(404);return res.end()}
+  res.writeHead(200,{'Content-Type':'text/html'});res.end('<p>Return to Zoomlings Management. You can close this tab.</p><script>window.close()</script>');code?done(null,{auth_code:code,code_verifier:verifier}):done(Error('Sign-in was cancelled or refused.'))});
+ const timer=setTimeout(()=>done(Error('Sign-in timed out.')),180000);server.on('error',()=>done(Error('Could not start sign-in.')));
+ server.listen(53134,'127.0.0.1',()=>open(url+'/auth/v1/authorize?'+new URLSearchParams({provider:'discord',redirect_to:redirect,code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'s256'})))});
+exports.login=async open=>{if(url.includes('YOUR-PROJECT'))throw Error('Fill in config.js first.');session=null;
+ keep(await call('/auth/v1/token?grant_type=pkce',{method:'POST',body:await browser(open)}));
+ if(!await call('/rest/v1/rpc/is_allowed',{method:'POST',body:{}})){session=null;throw Error('This Discord account does not have access.')}
+};
+exports.me=async()=>{await fresh();const m=(await call('/auth/v1/user')).user_metadata||{};return m.custom_claims?.global_name||m.full_name||m.name||''};
+exports.logout=async()=>{try{await call('/auth/v1/logout?scope=local',{method:'POST'})}catch{}session=null};
+const PRIVATE=['My Tasks','Notes'];
+exports.ask=async({messages,today})=>{await fresh();return (await call('/functions/v1/assistant',{method:'POST',body:{messages,today}})).text};
+exports.pull=async()=>{await fresh();return call('/rest/v1/items?select=collection,id,data&deleted=is.false&order=id&limit=1000')};
+exports.push=async rows=>{await fresh();const me=(await call('/auth/v1/user')).id;
+ await call('/rest/v1/items?on_conflict=scope,collection,id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates'},body:rows.map(r=>({...r,scope:PRIVATE.includes(r.collection)?me:'shared'}))})};

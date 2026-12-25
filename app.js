@@ -1,0 +1,193 @@
+const $=q=>document.querySelector(q),esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const iso=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)};
+const STATUS=['Backlog','To Do','In Progress','In Review','Completed'],PRI=['Low','Medium','High'],DEPT=['Development','Building','UI/UX','QA','Media','Management'];
+// [key,label,type or options]; the first field is required
+const SCHEMA={
+Projects:[['name','Name'],['description','Description','area'],['status','Status',['Planning','Active','On hold','Completed']],['priority','Priority',PRI],['lead','Team members','people'],['due','Deadline','date'],['progress','Completion %','number']],
+Tasks:[['name','Title'],['description','Description','area'],['status','Status',STATUS],['priority','Priority',PRI],['assignee','Assignee','person'],['project','Project','project'],['due','Deadline','date'],['comments','Comments','area']],
+Announcements:[['name','Title'],['body','Message','area'],['category','Category',['Studio','Release','Event']],['date','Publication date','date'],['pinned','Pinned',['No','Yes']]],
+Changelog:[['name','Title'],['version','Version'],['category','Category',['Added','Changed','Fixed']],['description','Description','area'],['date','Publication date','date']],
+'My Tasks':[['name','Task'],['due','Reminder date','date'],['priority','Daily priority',['No','Yes']],['done','Done',['No','Yes']]],
+Notes:[['name','Title'],['body','Note','area']]};
+const seed=()=>({settings:{theme:'dark',accent:'#2383e2',mini:false},log:[],
+Projects:[{id:1,name:'Skyline Tycoon',status:'Active',priority:'High',lead:'Nova',due:iso(30),progress:62},{id:2,name:'Harbour Heist',status:'Planning',priority:'Medium',lead:'Pixel',due:iso(75),progress:12}],
+Tasks:['Balance shop prices','Build dock district','Redesign inventory','Test mobile controls','Record trailer'].map((name,i)=>({id:10+i,name,status:STATUS[i],priority:PRI[i%3],assignee:['Nova','Brick','Pixel','Quill','Echo'][i],due:iso(i*3+2)})),
+Team:['Nova','Brick','Pixel','Quill','Echo','Atlas'].map((name,i)=>({id:20+i,name,role:['Scripter','Builder','Designer','Tester','Editor','Producer'][i],department:DEPT[i]})),
+Announcements:[{id:30,name:'Harbour update playtest',body:'Join the playtest this week.',category:'Event',date:iso(0),pinned:'Yes'}],
+Changelog:[{id:40,name:'New delivery missions',version:'1.4.0',category:'Added',date:iso(-6)}],'My Tasks':[],Notes:[]});
+let page='Dashboard',range=30,query='',base=new Map(),chain=Promise.resolve();
+const db={settings:{theme:'dark',accent:'#2383e2',mini:false},log:[]};
+try{Object.assign(db,JSON.parse(localStorage.getItem('local')))}catch{}
+Object.keys(SCHEMA).forEach(c=>db[c]=[]);
+const LEADS=['hundred','oranges'];db.Team=LEADS.map(name=>({name,role:'Project Lead'}));
+const rows=()=>new Map(Object.keys(SCHEMA).flatMap(c=>db[c].map(x=>[c+'/'+x.id,{collection:c,id:Number(x.id),data:x}])));
+const snap=m=>new Map([...m].map(([k,r])=>[k,JSON.stringify(r.data)]));
+async function push(){const cur=rows(),next=snap(cur),out=[];
+for(const [k,r] of cur)if(next.get(k)!==base.get(k))out.push({...r,deleted:false});
+for(const k of base.keys())if(!cur.has(k)){const [collection,id]=k.split('/');out.push({collection,id:Number(id),data:{},deleted:true})}
+if(out.length){await window.store.push(out);base=next}}
+const fail=e=>{$('#sync').textContent='Not synced: '+e.message};
+const save=()=>{try{localStorage.setItem('local',JSON.stringify({settings:db.settings,log:db.log}))}catch{}chain=chain.then(push).catch(fail)};
+const pull=()=>chain=chain.then(async()=>{await push();const before=JSON.stringify([...rows()]),got=await window.store.pull();
+if($('dialog').open||JSON.stringify([...rows()])!==before)return;
+Object.keys(SCHEMA).forEach(c=>db[c]=got.filter(r=>r.collection==c).map(r=>({...r.data,id:Number(r.id)})));
+base=snap(rows());$('#sync').textContent='';if(JSON.stringify([...rows()])!==before&&document.activeElement?.id!='q')render()}).catch(fail);
+const note=t=>{db.log.unshift({t,at:new Date().toLocaleString()});db.log.length=Math.min(db.log.length,50)};
+const NAV={Overview:['Dashboard','Assistant'],'Studio management':['Projects','Tasks','Team','Announcements','Changelog'],'Game analytics':['Analytics Overview','Player Analytics','Retention','Engagement','Revenue','Acquisition','Live Activity'],Personal:['My Tasks','Notes','Calendar'],System:['Settings']};
+const sum=(a,k)=>a.reduce((t,x)=>t+x[k],0),avg=(a,k)=>sum(a,k)/a.length,fmt=n=>n.toLocaleString(undefined,{maximumFractionDigits:1});
+const COL=['#4a9eda','#5fa88c','#c9975d'];
+const pts=(v,max,h)=>v.map((y,i)=>[i*600/(v.length-1),h-y/max*(h-8)]);
+const curve=p=>p.reduce((d,[x,y],i)=>{if(!i)return `M${x} ${y}`;const [a,b]=p[i-1],m=(a+x)/2;return d+`C${m} ${b} ${m} ${y} ${x} ${y}`},'');
+const chart=(a,k,label)=>{const max=Math.max(...a.map(x=>x[k]))*1.1||1,c=COL[['dau','n','fresh','mins','d1','dev'].includes(k)?0:1],p=pts(a.map(x=>x[k]),max,180),d=curve(p),w=600/a.length;
+const bars=k=='dau'&&p.map(([,y],i)=>`<rect x="${i*w+w*.15}" y="${y}" width="${w*.7}" height="${180-y}" fill="${c}"/>`).join('');
+return `<div class="panel"><b>${label}</b> <small>top of scale ${fmt(max)}</small><svg class="plot" viewBox="0 0 600 180" preserveAspectRatio="none"><linearGradient id="g-${k}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${c}" stop-opacity=".55"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>${[45,90,135,179].map(y=>`<path d="M0 ${y}H600" stroke="var(--line)" stroke-dasharray="4"/>`).join('')}${bars||`<path d="${d}V180H0Z" fill="url(#g-${k})"/><path d="${d}" fill="none" stroke="${c}" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`}${a.map((x,i)=>`<rect x="${i*w}" width="${w}" height="180" fill="transparent"><title>${x.date||x.name}: ${fmt(x[k])}</title></rect>`).join('')}</svg><small style="display:flex;justify-content:space-between"><span>${a[0].date||'Earlier'}</span><span>${a.at(-1).date||'Now'}</span></small></div>`};
+const donut=a=>{const parts=[['Developer products','dev'],['Game passes','pass'],['Premium payouts','prem']].map(([n,k])=>[n,sum(a,k)]),t=parts.reduce((s,x)=>s+x[1],0);let o=25;
+return `<div class="panel donut"><svg viewBox="0 0 42 42">${parts.map(([,v],i)=>{const n=v/t*100,c=`<circle cx="21" cy="21" r="15.9" fill="none" stroke="${COL[i]}" stroke-width="5" stroke-dasharray="${n} ${100-n}" stroke-dashoffset="${o}"/>`;o-=n;return c}).join('')}</svg><div><b>Estimated revenue sources</b>${parts.map(([n,v],i)=>`<p><b style="color:${COL[i]}">●</b> ${n}: R$ ${fmt(v)} (${(v/t*100).toFixed(1)}%)</p>`).join('')}</div></div>`};
+const table=(head,rows)=>rows.length?`<table><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table>`:'<p><small>Nothing here yet.</small></p>';
+function kpis(list){const all=Analytics.days(),cur=all.slice(-range),old=all.slice(-2*range,-range);
+return `<div class="kpis">${list.map(([l,f])=>{const v=f(cur),p=(v/f(old)-1)*100;const q=cur.map(x=>f([x]));return `<div><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path d="${curve(pts(q,Math.max(...q)||1,100))}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><small>${l}</small><strong>${fmt(v)}</strong><small class="${p<0?'down':'up'}">${p>0?'+':''}${p.toFixed(1)}%</small></div>`}).join('')}</div>`}
+// MAU/WAU are modelled as multiples of average DAU
+const M={dau:['Daily active users',a=>Math.round(avg(a,'dau'))],wau:['Weekly active (modelled)',a=>Math.round(avg(a,'dau')*3.1)],mau:['Monthly active (modelled)',a=>Math.round(avg(a,'dau')*7.4)],ccu:['Avg concurrent',a=>Math.round(avg(a,'ccu'))],fresh:['New players',a=>sum(a,'fresh')],ret:['Returning player-days',a=>sum(a,'returning')],visits:['Visits',a=>sum(a,'sessions')],hours:['Playtime (hours)',a=>sum(a,'hours')],mins:['Avg session (min)',a=>avg(a,'mins')],spu:['Sessions per daily user',a=>sum(a,'sessions')/sum(a,'dau')],mpu:['Minutes per daily user',a=>sum(a,'hours')*60/sum(a,'dau')],rev:['Est. revenue (R$)',a=>sum(a,'revenue')],arpu:['R$ per daily user',a=>sum(a,'revenue')/sum(a,'dau')],conv:['Daily conversion %',a=>sum(a,'buyers')/sum(a,'dau')*100],atv:['Avg transaction (R$)',a=>(sum(a,'dev')+sum(a,'pass'))/sum(a,'sales')],dev:['Developer products',a=>sum(a,'dev')],pass:['Game passes',a=>sum(a,'pass')],prem:['Premium payouts',a=>sum(a,'prem')],d1:['Day 1 retention %',a=>avg(a,'d1')],d7:['Day 7 %',a=>avg(a,'d7')],d14:['Day 14 %',a=>avg(a,'d14')],d30:['Day 30 %',a=>avg(a,'d30')]};
+const maxOf=(a,k)=>Math.max(...a.map(x=>x[k])),low=(a,k)=>Math.min(...a.map(x=>x[k]));
+Object.assign(M,{pdau:['Peak daily users',a=>maxOf(a,'dau')],ldau:['Lowest daily users',a=>low(a,'dau')],pccu:['Best daily concurrent',a=>maxOf(a,'ccu')],anew:['New players per day',a=>Math.round(avg(a,'fresh'))],share:['New player share %',a=>sum(a,'fresh')/sum(a,'dau')*100],buy:['Purchasing player-days',a=>sum(a,'buyers')],sales:['Transactions',a=>sum(a,'sales')],arppu:['R$ per buyer-day',a=>sum(a,'revenue')/sum(a,'buyers')],drev:['Average daily R$',a=>Math.round(avg(a,'revenue'))],brev:['Best day R$',a=>maxOf(a,'revenue')],rpv:['R$ per visit',a=>sum(a,'revenue')/sum(a,'sessions')],rph:['R$ per playtime hour',a=>sum(a,'revenue')/sum(a,'hours')],dhours:['Playtime hours per day',a=>Math.round(avg(a,'hours'))],dvis:['Visits per day',a=>Math.round(avg(a,'sessions'))]});
+const week=a=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((name,i)=>{const d=a.filter(x=>new Date(x.date).getUTCDay()==i);return [name,...['dau','fresh','sessions','mins','revenue'].map(k=>fmt(Math.round(avg(d,k)*10)/10))]});
+const weekdays=a=>'<h3>Averages by day of week</h3>'+table(['Day','Players','New','Visits','Session min','Est. R$'],week(a));
+function studio(){const t=db.Tasks,p=db.Projects,n=(a,k,v)=>a.filter(x=>x[k]==v).length,open=t.filter(x=>x.status!='Completed');
+const list=[['Projects',p.length],...['Planning','Active','On hold','Completed'].map(s=>[s+' projects',n(p,'status',s)]),['Average project progress %',p.length?Math.round(p.reduce((s,x)=>s+(+x.progress||0),0)/p.length):0],['All tasks',t.length],...STATUS.map(s=>['Tasks: '+s,n(t,'status',s)]),['Task completion %',t.length?Math.round(n(t,'status','Completed')/t.length*100):0],['Overdue tasks',open.filter(x=>x.due&&x.due<iso(0)).length],['High priority open',n(open,'priority','High')],['Unassigned open',open.filter(x=>!x.assignee).length],['Team members',db.Team.length],...LEADS.map(l=>['Open tasks: '+l,n(open,'assignee',l)]),['Announcements',db.Announcements.length],['Changelog entries',db.Changelog.length]];
+return `<h3>Studio statistics</h3><div class="kpis">${list.map(([l,v])=>`<div><small>${l}</small><strong>${fmt(v)}</strong></div>`).join('')}</div>`}
+const VIEWS={'Analytics Overview':[Object.keys(M).join(' '),['dau','revenue','ccu']],'Player Analytics':['dau wau mau pdau ldau ccu pccu fresh anew share ret visits',['dau','fresh','returning']],Retention:['d1 d7 d14 d30',['d1','d7']],Engagement:['mins mpu spu hours dhours visits dvis pccu',['mins','hours','sessions']],Revenue:['rev drev brev dev pass prem arpu arppu atv conv buy sales rpv rph',['revenue','dev','pass','prem']],Acquisition:['fresh anew share dau ret visits',['fresh','dau','returning']]};
+const NAMES={dau:'Daily active users',revenue:'Estimated revenue (R$)',ccu:'Concurrent players',fresh:'New players',returning:'Returning players',d1:'Day 1 retention %',d7:'Day 7 retention %',mins:'Session minutes',hours:'Playtime hours',sessions:'Sessions',dev:'Developer products',pass:'Game passes',prem:'Premium payouts'};
+const pick=()=>`<select id="range">${[7,30,90].map(n=>`<option value="${n}" ${n==range?'selected':''}>Last ${n} days</option>`).join('')}</select>`;
+const pill=v=>v?`<span class="pill" data-v="${esc(v)}">${esc(v)}</span>`:'';
+const head=(extra='')=>`<header><div><h1>${page}</h1><small>${new Date().toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}</small></div>${extra}</header>`;
+let shown;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList?.add('show');setTimeout(()=>t.classList?.remove('show'),2000)};
+function analytics(){const a=Analytics.days().slice(-range),[keys,charts]=VIEWS[page];let h=head(pick())+'<p><small>Simulated demonstration data, not from Roblox. Revenue is an estimate, not verified earnings.</small></p>'+kpis(keys.split(' ').map(k=>M[k]))+charts.map(k=>chart(a,k,NAMES[k])).join('');
+if(page!='Retention')h+=weekdays(a);
+if(page=='Revenue')h+=donut(a);
+if(page=='Retention'||page=='Acquisition')h+=funnel(a);
+if(page=='Acquisition')h+=table(['Source','New players','Share'],[['Home recommendations',.41],['Search',.22],['Friend referrals',.18],['Sponsored ads',.12],['External links',.07]].map(([n,s])=>[n,fmt(Math.round(sum(a,'fresh')*s)),s*100+'%']));
+if(page=='Retention')h+=table(['Cohort week','Day 1','Day 7','Day 14','Day 30'],[10,9,8,7,6,5].map(w=>{const i=180-w*7,d=Analytics.days();return [d[i].date,...[[1,'d1'],[7,'d7'],[14,'d14'],[30,'d30']].map(([n,k])=>{const v=avg(d.slice(i,i+7),k);return `<div style="background:color-mix(in srgb,var(--acc) ${v*2|0}%,transparent);padding:2px 6px">${v.toFixed(1)}%</div>`})]}));
+if(page=='Player Analytics')h+=table(['Player','First seen','Last seen','Hours','Sessions','Spent (R$)','Status'],Array.from({length:15},(_,i)=>['SIM-'+(1001+i),iso(-90+i*4),iso(-(i%5)*3),(i*7)%31+2,(i*11)%47+3,(i*137)%900,i%5>2?'Lapsed':'Active']));
+return h}
+function live(){const d=Analytics.days().at(-1),pts=Array.from({length:30},(_,i)=>({name:`${29-i} ticks ago`,n:Math.round(d.ccu*(1+Math.sin((Date.now()/3000|0)+i)/12))}));
+return head()+`<p><small>Demonstration data. Events are simulated.</small></p><div class="kpis"><div><small>Concurrent now</small><strong>${pts[29].n}</strong><small>${pts[29].n>d.ccu?'Busy':'Steady'}</small></div></div>`+chart(pts,'n','Live players')+table(['Recent event','Player'],Array.from({length:8},(_,i)=>{const t=(Date.now()/3000|0)-i;return [t%3?'Joined':'Left','SIM-'+(1001+t%500)]}))}
+let me='';
+const row=(p,title,sub,end='›',ic=p)=>`<button class="row" data-page="${p}"><i>${icon(ic)}</i><span><b>${title}</b><small>${sub}</small></span><s>${end}</s></button>`;
+const group=(title,rows)=>`<h3>${title}</h3><div class="list">${rows}</div>`;
+const bar=(title,sub,pct,p)=>`<button class="row" data-page="${p}"><span><b>${title}</b><small>${sub}</small><div class="bar"><u style="display:block;width:${Math.min(100,+pct||0)}%"></u></div></span></button>`;
+const empty=(p,t,sub)=>row(p,t,sub);
+const workload=()=>LEADS.map(l=>{const t=db.Tasks.filter(x=>x.assignee==l),done=t.filter(x=>x.status=='Completed').length;return bar(l+', Project Lead',`${t.length-done} open, ${done} completed`,t.length?done/t.length*100:0,'Tasks')}).join('');
+const dueItems=()=>[...db.Tasks.filter(x=>x.status!='Completed').map(x=>({...x,p:'Tasks'})),...db.Projects.filter(x=>x.status!='Completed').map(x=>({...x,p:'Projects'})),...db['My Tasks'].filter(x=>x.done!='Yes').map(x=>({...x,p:'My Tasks'}))].filter(x=>x.due).sort((a,b)=>a.due.localeCompare(b.due));
+function dashboard(){const open=db.Tasks.filter(x=>x.status!='Completed'),today=iso(0),h=new Date().getHours(),all=dueItems(),d=Analytics.days().at(-1),days=Analytics.days().slice(-range);
+const when=x=>x<today?'Overdue':x==today?'Today':x==iso(1)?'Tomorrow':esc(x);
+const todo=[['Overdue',all.filter(x=>x.due<today)],['Due today or tomorrow',all.filter(x=>x.due>=today&&x.due<=iso(1))],['Waiting for review',open.filter(x=>x.status=='In Review').map(x=>({...x,p:'Tasks'}))],['Needs an owner',open.filter(x=>!x.assignee).map(x=>({...x,p:'Tasks'}))]].filter(x=>x[1].length).map(([t,a])=>row(a[0].p,`${t} (${a.length})`,a.slice(0,3).map(x=>esc(x.name)).join(', '))).join('');
+const stat=(p,l,v)=>row(p,l,'',fmt(v));
+return `<div class="hi"><header><div><h1>Good ${h<12?'morning':h<18?'afternoon':'evening'}${me?', '+esc(me):''}</h1><small>${new Date().toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}</small></div>${pick()}</header>
+${overview()}<input id="quick" placeholder="Add a task and press Enter" aria-label="Quick add task">
+<div class="three"><div>${group('To do',todo||empty('Tasks','You’re all caught up','Nothing urgent right now'))}${group('Up next',open.slice().sort((a,b)=>String(a.due||'9').localeCompare(b.due||'9')).slice(0,6).map(x=>row('Tasks',esc(x.name),esc(x.assignee||'Unclaimed')+', '+esc(x.status),x.due?when(x.due):'')).join('')||empty('Tasks','No open tasks','Type above to create one'))}</div>
+<div>${group('Team workload',workload())}${group('Project progress',db.Projects.slice(0,6).map(x=>bar(esc(x.name),`${esc(x.status)}, ${+x.progress||0}%`,x.progress,'Projects')).join('')||empty('Projects','No projects yet','Create your first project'))}${group('Coming up',all.filter(x=>x.due>=today).slice(0,5).map(x=>row(x.p,esc(x.name),x.p,when(x.due))).join('')||empty('Calendar','No deadlines','Add dates to see them here'))}</div>
+<div>${group('Game today (demo data)',stat('Player Analytics','Daily active users',d.dau)+stat('Live Activity','Concurrent players',d.ccu)+stat('Revenue','Estimated R$',d.revenue)+stat('Player Analytics','New players',d.fresh)+stat('Engagement','Visits',d.sessions))}${group('Announcements',db.Announcements.slice(0,3).map(x=>row('Announcements',esc(x.name),esc(x.date))).join('')||empty('Announcements','Nothing posted yet','Share an update'))}${group('Recent activity',db.log.slice(0,4).map(x=>row('Dashboard',esc(x.t),esc(x.at),'')).join('')||empty('Changelog','No activity yet','Your changes show here'))}</div></div>
+<div class="two">${['dau','revenue'].map(k=>'<div>'+chart(days,k,NAMES[k])+'</div>').join('')}</div><h3>Game statistics (demo data)</h3>${kpis(Object.values(M))}${donut(days)}${weekdays(days)}${studio()}</div>`}
+function projects(){const items=db.Projects.filter(x=>Object.values(x).join(' ').toLowerCase().includes(query.toLowerCase()));
+return head(`<input id="q" placeholder="Search projects" value="${esc(query)}"><button data-edit="new">Add</button>`)+(items.length?'<div class="two">'+items.map(p=>{const t=db.Tasks.filter(x=>x.project==p.name),open=t.filter(x=>x.status!='Completed');
+return `<div class="panel"><header><div><h3>${esc(p.name)}</h3>${pill(p.status)} ${pill(p.priority)}</div><button data-edit="${p.id}">Edit</button></header><p>${esc(p.description||'No description yet.')}</p><small>Lead: ${esc(p.lead||'Not set')}. Deadline: ${esc(p.due||'Not set')}. ${t.length-open.length} of ${t.length} tasks done.</small><div class="bar"><u style="display:block;width:${Math.min(100,+p.progress||0)}%"></u></div><small>${+p.progress||0}% complete</small>${open.slice(0,6).map(x=>`<p>${pill(x.status)} ${esc(x.name)}</p>`).join('')}</div>`}).join('')+'</div>':'<div class="panel">No projects found. Press Add to create one.</div>')}
+function team(){return head()+'<div class="two">'+LEADS.map(l=>`<div>${group(l+', Project Lead',db.Tasks.filter(x=>x.assignee==l&&x.status!='Completed').map(x=>row('Tasks',esc(x.name),esc(x.status),esc(x.due))).join('')||empty('Tasks','No open tasks','Assign one from Tasks'))}</div>`).join('')+'</div>'+group('Workload',workload())}
+function notify(test){if(db.settings.notify=='off'&&!test)return;const day=iso(0);let sent=[];try{sent=JSON.parse(localStorage.getItem('sent'))||[]}catch{}
+if(test)return new Notification('Zoomlings',{body:'Notifications are working.'});
+for(const x of dueItems().filter(x=>x.due<=iso(1))){const k=day+x.id+x.due;if(sent.includes(k))continue;sent.push(k);new Notification(x.due<day?'Overdue':x.due==day?'Due today':'Due tomorrow',{body:x.name})}
+try{localStorage.setItem('sent',JSON.stringify(sent.slice(-200)))}catch{}}
+// Task board: status rings, short IDs, avatars, filters
+let view='board',filterOpen=false,filt={assignee:'',priority:'',project:'',due:''};
+const ring=s=>`<span class="st s${STATUS.indexOf(s)}" title="${esc(s)}"></span>`;
+const tid=x=>'ZL-'+String(x.id).slice(-4);
+const avatar=n=>n?`<i class="av ${n==LEADS[1]?'alt':''}" title="${esc(n)}">${esc(n[0].toUpperCase())}</i>`:'<i class="av none" title="Unassigned">?</i>';
+const dueChip=x=>x.due?`<span class="pill" ${x.status!='Completed'&&x.due<iso(0)?'data-v="High"':''}>${esc(x.due)}</span>`:'';
+const DUE={'Overdue':x=>x.due&&x.due<iso(0)&&x.status!='Completed','Next 7 days':x=>x.due&&x.due>=iso(0)&&x.due<=iso(7),'No date':x=>!x.due};
+const matches=x=>(!filt.assignee||(filt.assignee=='Unassigned'?!x.assignee:x.assignee==filt.assignee))&&(!filt.priority||x.priority==filt.priority)&&(!filt.project||x.project==filt.project)&&(!filt.due||DUE[filt.due](x));
+function tasks(all){const items=all.filter(matches),groups={assignee:[...LEADS,'Unassigned'],priority:PRI,due:Object.keys(DUE),project:db.Projects.map(p=>p.name)};
+const menu=filterOpen?`<div class="menu">${Object.entries(groups).filter(g=>g[1].length).map(([k,v])=>`<small>${k=='due'?'Due date':k[0].toUpperCase()+k.slice(1)}</small>${v.map(o=>`<button data-f="${k}" data-val="${esc(o)}" class="${filt[k]==o?'on':''}">${esc(o)}</button>`).join('')}`).join('')}</div>`:'';
+const bar=`<div class="toolbar"><div class="drop"><button id="filter">Filter</button>${menu}</div>${Object.entries(filt).filter(x=>x[1]).map(([k,v])=>`<button class="tag" data-f="${k}" data-val="${esc(v)}" title="Remove filter">${esc(v)} ×</button>`).join('')}<span></span>${['board','list'].map(v=>`<button data-view="${v}" class="${view==v?'on':''}">${v=='board'?'Board':'List'}</button>`).join('')}</div>`;
+const card=x=>`<div class="card" draggable="true" tabindex="0" data-edit="${x.id}"><div class="meta"><small>${tid(x)}</small>${avatar(x.assignee)}</div><p>${ring(x.status)} ${esc(x.name)}</p>${pill(x.priority)} ${dueChip(x)} ${x.project?pill(x.project):''}</div>`;
+if(view=='board')return bar+`<div class="board">${STATUS.map(s=>{const a=items.filter(x=>x.status==s);return `<div class="col" data-status="${s}"><div class="colhead">${ring(s)}<b>${s}</b><small>${a.length}</small><button data-new="${s}" aria-label="Add task to ${s}">+</button></div>${a.map(card).join('')}</div>`}).join('')}</div>`;
+return bar+STATUS.map(s=>{const a=items.filter(x=>x.status==s);return a.length?`<h3>${ring(s)} ${s} <small>${a.length}</small></h3><div class="list">${a.map(x=>`<button class="row" data-edit="${x.id}"><small>${tid(x)}</small><span><b>${esc(x.name)}</b></span>${pill(x.priority)} ${dueChip(x)} ${avatar(x.assignee)}</button>`).join('')}</div>`:''}).join('')||'<p><small>No tasks match.</small></p>'}
+
+// Command bar (Ctrl K): search, jump, create, ask
+let cmds=[];
+const recent=()=>{try{return JSON.parse(localStorage.getItem('recent'))||[]}catch{return[]}};
+function commands(q){const l=q.trim().toLowerCase(),out=[];
+const go=n=>({label:'Go to '+n,hint:'Page',run:()=>{page=n;query='';render()}});
+const open=(p,x)=>({label:x.name,hint:p=='Tasks'?tid(x):'Project',run:()=>{page=p;query='';render();edit(x.id)}});
+if(l){out.push(...Object.values(NAV).flat().filter(n=>n.toLowerCase().includes(l)).map(go));
+for(const p of ['Tasks','Projects'])out.push(...db[p].filter(x=>(x.name+' '+(p=='Tasks'?tid(x):'')).toLowerCase().includes(l)).slice(0,5).map(x=>open(p,x)));
+out.push({label:'Create task: '+q.trim(),hint:'Action',run:()=>{addTask(q.trim())}},{label:'Ask the assistant: '+q.trim(),hint:'Action',run:()=>{page='Assistant';render();ask(q)}})}
+else{out.push({label:'New task',hint:'C',run:()=>newTask()},{label:'New project',hint:'Action',run:()=>{page='Projects';render();edit('new')}},go('Tasks'),go('Assistant'),go('Dashboard'),...recent().map(n=>({label:n,hint:'Recent',run:()=>palette(n)})))}
+return out}
+const results=q=>{cmds=commands(q);$('#results').innerHTML=cmds.map((c,i)=>`<button type="button" data-cmd="${i}" class="${i?'':'on'}"><span>${esc(c.label)}</span><small>${c.hint}</small></button>`).join('')||'<small>No matches</small>'};
+function palette(q=''){const p=$('#palette');if(!p.open)p.showModal();p.innerHTML=`<input id="cmd" placeholder="Type a command or search tasks and projects" aria-label="Command bar" autocomplete="off" value="${esc(q)}"><div id="results"></div>`;results(q);$('#cmd').focus();
+p.onclick=e=>{const b=e.target.closest('[data-cmd]');if(b)run(+b.dataset.cmd);else if(e.target===p)p.close()}}
+function run(i){const c=cmds[i];if(!c)return;const q=$('#cmd').value.trim();if(q){try{localStorage.setItem('recent',JSON.stringify([q,...recent().filter(x=>x!=q)].slice(0,3)))}catch{}}
+$('#palette').close();c.run()}
+function paletteKey(e){const all=[...$('#results').querySelectorAll('button')],i=all.findIndex(b=>b.classList.contains('on'));
+if(e.key=='Enter'){e.preventDefault();run(i)}else if(e.key=='ArrowDown'||e.key=='ArrowUp'){e.preventDefault();if(!all.length)return;const n=(i+(e.key=='ArrowDown'?1:-1)+all.length)%all.length;all[i]?.classList.remove('on');all[n].classList.add('on');all[n].scrollIntoView({block:'nearest'})}}
+const addTask=name=>{db.Tasks.push({id:Date.now(),name,status:'To Do',priority:'Medium',assignee:LEADS.includes(me)?me:''});note('Added '+name);save();render();toast('Task added')};
+const newTask=status=>{page='Tasks';render();edit('new',{status:status||'To Do',priority:'Medium',assignee:LEADS.includes(me)?me:''})};
+
+// Headline numbers and funnel
+function overview(){const t=db.Tasks,done=t.filter(x=>x.status=='Completed').length,pct=t.length?Math.round(done/t.length*100):0,late=t.filter(DUE.Overdue).length,all=Analytics.days(),dau=avg(all.slice(-range),'dau'),ch=(dau/avg(all.slice(-2*range,-range),'dau')-1)*100;
+return `<div class="stats"><button data-page="Tasks"><small>Open tasks</small><strong>${t.length-done}</strong><small>${t.filter(x=>x.status=='In Progress').length} in progress</small></button><button data-page="Tasks" class="ringcard"><span><small>Completed</small><strong>${pct}%</strong><small>${done} of ${t.length}</small></span><i class="donutring" style="--p:${pct}"></i></button><button data-page="Tasks"><small>Overdue</small><strong>${late}</strong><small class="${late?'down':'up'}">${late?'Needs attention':'On track'}</small></button><button data-page="Player Analytics"><small>Average daily players (demo)</small><strong>${fmt(Math.round(dau))}</strong><small class="${ch<0?'down':'up'}">${ch<0?'Down':'Up'} ${Math.abs(ch).toFixed(1)}% on previous period</small></button></div>`}
+function funnel(a){const start=sum(a,'fresh');let before=start;
+return '<div class="panel"><b>New player retention</b> <small>demo data</small>'+[['Joined',100],['Came back day 1',avg(a,'d1')],['Came back day 7',avg(a,'d7')],['Came back day 14',avg(a,'d14')],['Came back day 30',avg(a,'d30')]].map(([n,p],i)=>{const v=Math.round(start*p/100),lost=before-v;before=v;return `<div class="step"><b>${i+1}. ${n}</b><div class="track"><u style="width:${p}%"></u></div><small class="up">${fmt(v)} players (${p.toFixed(1)}%)</small>${i?` <small class="down">${fmt(lost)} fewer than the step before</small>`:''}</div>`}).join('')+'</div>'}
+function list(){const f=SCHEMA[page];let items=db[page].filter(x=>Object.values(x).join(' ').toLowerCase().includes(query.toLowerCase()));
+if(page=='Announcements')items.sort((a,b)=>(b.pinned=='Yes')-(a.pinned=='Yes')||String(b.date).localeCompare(a.date));
+const top=head(`<input id="q" placeholder="Search or filter" value="${esc(query)}"><button data-edit="new">Add</button>`);
+if(page=='Tasks')return top+tasks(items);
+const cols=f.filter(c=>c[2]!='area'),team=page=='Team';
+return top+table([...cols.map(c=>c[1]),...(team?['Open tasks']:[]),''],items.map(x=>[...cols.map(c=>['status','priority','category','pinned','done'].includes(c[0])?pill(x[c[0]]):esc(x[c[0]])),...(team?[db.Tasks.filter(t=>t.assignee==x.name&&t.status!='Completed').map(t=>esc(t.name)).join(', ')||'None']:[]),`<button data-edit="${x.id}">Open</button>`]))}
+function calendar(){const now=new Date(),y=now.getFullYear(),m=now.getMonth(),ev=[...db.Projects,...db.Tasks,...db['My Tasks']];
+return head()+`<p>${now.toLocaleString(undefined,{month:'long',year:'numeric'})}</p>`+table(['Date','Due'],Array.from({length:new Date(y,m+1,0).getDate()},(_,i)=>{const k=`${y}-${String(m+1).padStart(2,0)}-${String(i+1).padStart(2,0)}`;return [k,ev.filter(e=>e.due==k).map(e=>esc(e.name)).join(', ')]}))}
+// Chat lives in memory only, so it clears when you sign out or quit
+let chat=[],draft='',busy=false;
+// Escape first, then allow only bold and code blocks
+const rich=t=>esc(t).split('```').map((p,i)=>i%2?`<pre><code>${p.replace(/^[a-z]*\n/i,'')}</code></pre>`:p.replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')).join('');
+const IDEAS=['What should I do next?','Give us ideas for our next update','Plan our next project step by step','How can we keep players coming back?'];
+function assistant(){return head(chat.length?'<button id="clear">New chat</button>':'')+`<p><small>Your development guide. It reads shared projects, tasks, announcements and changelog, and cannot change anything. Messages and that data are sent to Groq. It can be wrong.</small></p><div class="chat" aria-live="polite">${chat.length?chat.map(m=>`<div class="msg ${m.role}">${m.role=='assistant'?rich(m.content):esc(m.content)}</div>`).join(''):'<div class="ideas">'+IDEAS.map(t=>`<button data-ask="${t}">${t}</button>`).join('')+'</div>'}${busy?'<div class="msg assistant"><small>Thinking…</small></div>':''}</div><div class="ask"><input id="ask" maxlength="2000" placeholder="Ask about your studio" aria-label="Ask the assistant" value="${esc(draft)}"><button id="send" ${busy?'disabled':''}>Send</button></div>`}
+const bottom=()=>{const m=$('main');m.scrollTop=m.scrollHeight};
+async function ask(text){text=text.trim();if(!text||busy)return;const talk=chat;talk.push({role:'user',content:text});draft='';busy=true;render();bottom();
+try{const answer=await window.store.ask({messages:talk.filter(m=>m.role!='error').slice(-8),today:iso(0)});talk.push({role:'assistant',content:answer})}
+catch(e){talk.push({role:'error',content:e.message.replace(/^.*Error: /,'')})}
+busy=false;if(page=='Assistant'){render();bottom()}}
+function settings(){const s=db.settings;return head()+`<div style="max-width:320px"><label>Theme<select id="theme"><option ${s.theme=='dark'?'selected':''}>dark</option><option ${s.theme=='light'?'selected':''}>light</option></select></label><label>Accent colour<input type="color" id="accent" value="${s.accent}"></label><label>Sidebar<select id="mini"><option value="">Expanded</option><option value="1" ${s.mini?'selected':''}>Collapsed</option></select></label><label>Desktop notifications<select id="notify"><option value="on">On</option><option value="off" ${s.notify=='off'?'selected':''}>Off</option></select></label><button id="test">Send test notification</button> <button id="backups">Open backups folder</button> <button id="export">Export data</button> <label>Import data<input type="file" id="import" accept=".json"></label><p><small>Zoomlings Management. Updates install automatically. Analytics are simulated; no Roblox account is connected.</small></p></div>`}
+const ICON=['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M4 4h16v12H9l-5 4z','M3 6h6l2 2h10v11H3z','M4 12l5 5L20 6','M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-7 14-7 14 0M17 5a3 3 0 010 6M19 15l3 6','M3 10v4h4l10 5V5L7 10z','M12 7v5l4 2M12 21a9 9 0 110-18 9 9 0 010 18z','M4 20V10M12 20V4M20 20v-7','M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-8 16-8 16 0','M4 12a8 8 0 0114-5l2 2M20 4v5h-5M20 12a8 8 0 01-14 5','M13 2L4 14h7l-1 8 9-12h-7z','M12 2v20M17 6H9a3 3 0 000 6h6a3 3 0 010 6H6','M12 3v12M7 10l5 5 5-5M4 21h16','M3 12h4l3-8 4 16 3-8h4','M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1','M9 6h12M9 12h12M9 18h12','M5 3h14v18H5zM9 8h6M9 12h6','M4 5h16v16H4zM4 10h16M8 3v4M16 3v4','M4 7h16M4 17h16M9 4v6M15 14v6'];
+const icon=n=>`<svg class="i" viewBox="0 0 24 24"><path d="${ICON[Object.values(NAV).flat().indexOf(n)]||ICON[0]}"/></svg>`;
+const badge=n=>{const c=n=='Tasks'?db.Tasks.filter(x=>x.status!='Completed').length:n=='My Tasks'?db['My Tasks'].filter(x=>x.done!='Yes').length:0;return c?`<em>${c}</em>`:''};
+function render(){if(db.settings.accent=='#6c5cff')db.settings.accent='#2383e2';const s=db.settings,typing=document.activeElement?.id=='ask';document.body.className=(s.theme=='light'?'light ':'')+(s.mini?'mini':'');document.body.style.setProperty('--acc',s.accent);
+$('nav').innerHTML='<button id="toggle" title="Collapse sidebar">≡</button><img class="logo" src="wordmark.png" alt="Zoomlings"><div class="quickbar"><button id="newtask">+ New task</button><button id="search">Search <kbd>Ctrl K</kbd></button></div><small id="sync" class="down"></small>'+Object.entries(NAV).map(([g,p])=>`<b>${g}</b>`+p.map(n=>`<a tabindex="0" title="${n}" class="${n==page?'on':''}" data-page="${n}">${icon(n)}<span>${n}</span>${badge(n)}</a>`).join('')).join('')+`<div class="me"><i>${esc((me||'Z')[0].toUpperCase())}</i><div><b>${esc(me||'Signed in')}</b><small>Zoomlings team</small></div><button id="logout" title="Sign out">Sign out</button></div><div class="modes">${['dark','light'].map(m=>`<button data-mode="${m}" class="${s.theme==m?'on':''}">${m=='dark'?'Dark':'Light'}</button>`).join('')}</div>`;
+$('main').innerHTML=page=='Dashboard'?dashboard():VIEWS[page]?analytics():page=='Live Activity'?live():page=='Assistant'?assistant():page=='Calendar'?calendar():page=='Settings'?settings():page=='Team'?team():page=='Projects'?projects():list();
+if(page===shown)$('main').classList?.remove('in');if(page!==shown){filterOpen=false;shown=page;const m=$('main');m.classList?.remove('in');void m.offsetWidth;m.classList?.add('in');m.scrollTop=0}
+if(typing){const i=$('#ask');i?.focus();i?.setSelectionRange(draft.length,draft.length)}}
+function edit(id,preset){const x=db[page].find(i=>i.id==id)||preset||{},dlg=$('dialog');
+dlg.innerHTML=`<form method="dialog">${SCHEMA[page].map(([k,l,t],i)=>{const v=esc(x[k]),o=t=='project'?['',...db.Projects.map(p=>p.name)]:t=='person'||t=='people'?['',...db.Team.map(m=>m.name)]:Array.isArray(t)?t:null;
+return `<label>${l}${o?`<select name="${k}" ${t=='people'?'multiple':''}>${o.map(n=>`<option ${String(x[k]??'').split(', ').includes(n)?'selected':''}>${esc(n)}</option>`).join('')}</select>`:t=='area'?`<textarea name="${k}">${v}</textarea>`:`<input name="${k}" type="${t||'text'}" value="${v}" ${i?'':'required pattern=".*\\S.*"'} ${t=='number'?'min="0" max="100"':''}>`}</label>`}).join('')}<button value="save">Save</button> <button value="x" formnovalidate>Cancel</button> ${x.id?'<button value="del" formnovalidate>Delete</button>':''}</form>`;
+dlg.returnValue='';dlg.onclose=()=>{const a=dlg.returnValue;if(a=='save'){const fd=new FormData(dlg.querySelector('form')),n={...x,id:x.id||Date.now()};SCHEMA[page].forEach(([k])=>n[k]=fd.getAll(k).filter(Boolean).join(', '));x.id?db[page][db[page].indexOf(x)]=n:db[page].push(n);note(`${page}: saved ${n.name}`)}
+else if(a=='del'&&confirm('Delete this item?')){db[page]=db[page].filter(i=>i!==x);note(`${page}: deleted ${x.name}`)}else return;save();render();toast(a=='save'?'Saved':'Deleted')};dlg.showModal()}
+document.onclick=e=>{const t=e.target.closest('[data-page],[data-edit],button');if(filterOpen&&!e.target.closest('.drop')){filterOpen=false;if(!t){render();return}}if(!t||t.closest('dialog'))return;
+if(t.id=='newtask'){newTask();return}if(t.id=='search'){palette();return}if(t.dataset.new){newTask(t.dataset.new);return}
+if(t.id=='filter'){filterOpen=!filterOpen;render();return}if(t.dataset.f){filt[t.dataset.f]=filt[t.dataset.f]==t.dataset.val?'':t.dataset.val;filterOpen=false;render();return}if(t.dataset.view){view=t.dataset.view;render();return}
+if(t.id=='send'){ask(draft);$('#ask')?.focus()}else if(t.dataset.ask){ask(t.dataset.ask)}else if(t.id=='clear'){chat=[];render()}
+else if(t.id=='backups')window.store.backups();else if(t.id=='test')notify(true);else if(t.dataset.mode){db.settings.theme=t.dataset.mode;save();render()}else if(t.id=='tip'){db.settings.tip=true;save();render()}else if(t.id=='logout')window.store.logout();
+else if(t.dataset.page){page=t.dataset.page;query='';render()}else if(t.dataset.edit)edit(t.dataset.edit);
+else if(t.id=='toggle'){db.settings.mini=!db.settings.mini;save();render()}
+else if(t.id=='export'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)]));a.download='zoomlings-backup.json';a.click()}};
+document.onkeydown=e=>{if(e.ctrlKey&&e.key.toLowerCase()=='k'){e.preventDefault();if(!$('dialog').open)palette();return}
+if(e.target.id=='cmd'){paletteKey(e);return}
+if(e.key=='Enter'&&e.target.id=='ask'&&!e.isComposing){ask(draft);return}
+if(e.key=='Enter'&&e.target.id=='quick'&&e.target.value.trim()){addTask(e.target.value.trim());return}
+if(e.key=='Escape'&&filterOpen){filterOpen=false;render();return}
+if(e.key=='c'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&!$('dialog').open&&!$('#palette').open){e.preventDefault();newTask();return}
+if(e.key=='Enter'&&(e.target.dataset.page||e.target.classList.contains('card')))e.target.click()};
+document.oninput=e=>{if(e.target.id=='cmd'){results(e.target.value);return}if(e.target.id=='ask')draft=e.target.value;if(e.target.id=='q'){query=e.target.value;render();const q=$('#q');q.focus();q.setSelectionRange(query.length,query.length)}};
+document.onchange=async e=>{const {id,value,files}=e.target;if(id=='cmd')return;if(id=='range')range=+value;else if(['theme','accent','mini','notify'].includes(id)){db.settings[id]=id=='mini'?!!value:value;save()}
+else if(id=='import'){try{const d=JSON.parse(await files[0].text());if(!d.settings||!Array.isArray(d.log)||!Object.keys(SCHEMA).every(k=>Array.isArray(d[k])))throw 0;if(!confirm('Replace ALL shared data with this backup? This affects both of you.'))return;Object.keys(SCHEMA).forEach(k=>db[k]=d[k]);Object.assign(db.settings,d.settings);db.log=d.log;save()}catch{return alert('That file is not a Zoomlings backup.')}}else return;render()};
+let drag;document.ondragstart=e=>drag=e.target.dataset.edit;document.ondragover=e=>{if(e.target.closest('.col'))e.preventDefault()};
+document.ondrop=e=>{const c=e.target.closest('.col'),x=db.Tasks.find(i=>i.id==drag);if(c&&x){x.status=c.dataset.status;note(`${x.name} moved to ${x.status}`);save();render()}};
+setInterval(()=>{if(page=='Live Activity')render()},3000);render();pull();window.store.me?.().then(n=>{me=n;render()}).catch(()=>{});setInterval(pull,5000);setTimeout(notify,8000);setInterval(notify,60000);

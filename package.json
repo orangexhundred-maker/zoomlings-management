@@ -1,0 +1,35 @@
+{
+ "name": "zoomlings-management",
+ "productName": "Zoomlings Management",
+ "version": "2.4.0",
+ "description": "Zoomlings studio management",
+ "author": "Zoomlings",
+ "main": "main.js",
+ "scripts": {
+  "start": "electron .",
+  "dist": "electron-builder --win nsis"
+ },
+ "devDependencies": {
+  "electron": "^38.0.0",
+  "electron-builder": "^26.0.0"
+ },
+ "build": {
+  "appId": "local.studiodesk",
+  "files": [
+   "*.js",
+   "*.html",
+   "*.png"
+  ],
+  "win": {
+   "icon": "icon.png"
+  },
+  "nsis": {
+   "oneClick": false,
+   "allowToChangeInstallationDirectory": true,
+   "createDesktopShortcut": "always"
+  }
+ },
+ "dependencies": {
+  "electron-updater": "^6.0.0"
+ }
+}
