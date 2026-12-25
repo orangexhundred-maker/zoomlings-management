@@ -17,7 +17,7 @@ Announcements:[['name','Title'],['body','Message','area'],['category','Category'
 Changelog:[['name','Title'],['version','Version'],['category','Category',['Added','Changed','Fixed']],['description','Description','area'],['date','Publication date','date']],
 'My Tasks':[['name','Task'],['due','Reminder date','date'],['priority','Daily priority',['No','Yes']],['done','Done',['No','Yes']]],
 Notes:[['name','Title'],['body','Note','area']],
-Players:[['name','Display name'],['coins','Coins','number'],['racesWon','Races won','number'],['racesPlayed','Races played','number'],['leaderboard','Leaderboard position','number'],['level','Level','number'],['xp','XP','number'],['playtime','Playtime (hours)','number'],['bestLap','Best lap time (seconds)','number'],['winStreak','Win streak','number'],['car','Equipped car'],['cars','Owned cars','area'],['passes','Game passes','area'],['joined','First joined','date'],['seen','Last seen','date'],['notes','Team notes','area']]};
+Players:[['name','Display name'],['coins','Coins','number'],['racesWon','Races won','number'],['racesPlayed','Races played','number'],['sessions','Sessions','number'],['level','Level','number'],['xp','XP','number'],['playtime','Playtime (hours)','number'],['bestLap','Best lap time (seconds)','number'],['winStreak','Win streak','number'],['car','Equipped car'],['cars','Owned cars','area'],['passes','Game passes','area'],['joined','First joined','date'],['seen','Last seen','date'],['notes','Team notes','area']]};
 const seed=()=>({settings:{theme:'dark',accent:'#2383e2',mini:false},log:[],
 Projects:[{id:1,name:'Skyline Tycoon',status:'Active',priority:'High',lead:'Nova',due:iso(30),progress:62},{id:2,name:'Harbour Heist',status:'Planning',priority:'Medium',lead:'Pixel',due:iso(75),progress:12}],
 Tasks:['Balance shop prices','Build dock district','Redesign inventory','Test mobile controls','Record trailer'].map((name,i)=>({id:10+i,name,status:STATUS[i],priority:PRI[i%3],assignee:['Nova','Brick','Pixel','Quill','Echo'][i],due:iso(i*3+2)})),
@@ -238,26 +238,34 @@ if(db.Inbox.length>100){db.Inbox=db.Inbox.slice().sort((a,b)=>a.id-b.id).slice(-
 
 // Player data: stored in the team database for now, not read from or written to the game
 const faces=new Map(),face=id=>faces.get(String(id));
-const loadFace=id=>{if(!faces.has(String(id)))faces.set(String(id),{});const f=face(id);f.job??=window.store.roblox?.(String(id)).then(r=>{Object.assign(f,r);for(const el of document.querySelectorAll(`[data-face="${id}"]`))paint(el)}).catch(()=>{f.job=null;f.failed=Date.now()});return f.job};
+const loadFace=id=>{if(!faces.has(String(id)))faces.set(String(id),{});const f=face(id);f.job??=window.store.roblox?.(String(id)).then(r=>{Object.assign(f,r);const p=db.Players.find(p=>p.id==id);if(p&&r.name&&p.name!==r.name){p.name=r.name;save()}for(const el of document.querySelectorAll(`[data-face="${id}"]`))paint(el)}).catch(()=>{f.job=null;f.failed=Date.now()});return f.job};
 const paint=el=>{const f=face(el.dataset.face);if(f?.avatar&&!el.firstElementChild?.src){const i=document.createElement('img');i.src=f.avatar;i.alt='';el.replaceChildren(i)}};
 const paintFaces=()=>{for(const el of document.querySelectorAll('[data-face]')){const id=el.dataset.face;paint(el);if(!(Date.now()-face(id)?.failed<60000))loadFace(id)}};
 const faceBox=p=>`<span class="face" data-face="${p.id}">${esc(String(p.name||'?')[0].toUpperCase())}</span>`;
 const num=v=>v===''||v==null?'Not set':fmt(+v);
-const STATS=['coins','racesWon','racesPlayed','leaderboard','level','xp','playtime','bestLap','winStreak'];
-const playerCards=()=>{const q=query.trim().toLowerCase(),a=db.Players.filter(p=>String(p.id).startsWith(q)||String(p.name).toLowerCase().includes(q)).sort((a,b)=>(+a.leaderboard||1e12)-(+b.leaderboard||1e12));
+const STATS=['coins','racesWon','racesPlayed','level','xp','playtime','sessions','bestLap','winStreak'];
+// Roblox or the game records these, so they are shown but cannot be typed over
+const LOCKED=['name','playtime','sessions','passes','joined','seen'];
+const rank=p=>1+db.Players.filter(o=>+o.racesWon>+p.racesWon).length;
+const hours=v=>fmt(+v||0)+' h',session=(h,n)=>+n?Math.round(h*60/n)+' min':'No sessions';
+const tiles=a=>`<div class="kpis">${a.map(([l,v])=>`<div><small>${l}</small><strong>${esc(v)}</strong></div>`).join('')}</div>`;
+const playerSummary=()=>{const a=db.Players;if(!a.length)return '';const t=k=>a.reduce((n,p)=>n+(+p[k]||0),0);
+return tiles([['Players',a.length],['Average playtime',hours(t('playtime')/a.length)],['Average session',session(t('playtime'),t('sessions'))],['Average coins',fmt(Math.round(t('coins')/a.length))]])};
+const playerCards=()=>{const q=query.trim().toLowerCase(),a=db.Players.filter(p=>String(p.id).startsWith(q)||String(p.name).toLowerCase().includes(q)).sort((a,b)=>rank(a)-rank(b));
 const add=/^\d{1,15}$/.test(q)&&!db.Players.some(p=>p.id==q)?`<button class="row" data-addplayer="${+q}"><span><b>Add user ID ${esc(q)}</b><small>Not in your list yet. This looks up their Roblox name and avatar.</small></span></button>`:'';
-return a.length||add?'<div class="list">'+a.map(p=>`<button class="row" data-edit="${p.id}" data-ctx="Player Data">${faceBox(p)}<span><b>${esc(p.name)}</b><small>User ID ${p.id}</small></span><s>${num(p.coins)} coins · ${num(p.racesWon)} wins · #${num(p.leaderboard)}</s></button>`).join('')+add+'</div>':'<div class="panel">No players match. Type a full Roblox user ID to add one.</div>'};
-const playerData=()=>head(`<input id="q" class="find" inputmode="numeric" placeholder="Search user ID" aria-label="Search user ID" value="${esc(query)}">`)+'<p><small>Sample data, not connected to your game yet. Editing or wiping here does not change anyone\'s real save.</small></p>'+playerCards();
+return a.length||add?'<div class="list">'+a.map(p=>`<button class="row" data-edit="${p.id}" data-ctx="Player Data">${faceBox(p)}<span><b>${esc(p.name)}</b><small>User ID ${p.id}</small></span><s>${num(p.coins)} coins · ${num(p.racesWon)} wins · #${rank(p)}</s></button>`).join('')+add+'</div>':'<div class="panel">No players match. Type a full Roblox user ID to add one.</div>'};
+const playerData=()=>head(`<input id="q" class="find" inputmode="numeric" placeholder="Search user ID" aria-label="Search user ID" value="${esc(query)}">`)+'<p><small>Sample data, not connected to your game yet. Editing or wiping here does not change anyone\'s real save.</small></p>'+playerSummary()+playerCards();
 async function addPlayer(id){id=Number(id);if(!id||db.Players.some(p=>p.id==id))return;toast('Looking up that user…');await loadFace(id);const f=face(id);
 if(f?.missing){warn('There is no Roblox user with that ID.');return}
 if(db.Players.some(p=>p.id==id))return;db.Players.push({id,name:f?.name||'Player '+id,...Object.fromEntries(STATS.map(k=>[k,'0']))});note('Added player '+id);query='';save();render();edit(id,undefined,'Players')}
-async function wipe(id){const asked=db.Players.find(x=>x.id==id);if(!asked||!await sure(`Wipe all data for "${asked.name}"? Their stats go back to zero.`))return;
-const p=db.Players.find(x=>x.id==id);if(!p)return;const old={...p},blank=Object.fromEntries(SCHEMA.Players.map(([k])=>[k,STATS.includes(k)?'0':'']));Object.assign(p,blank,{name:old.name});note('Wiped '+old.name);save();render();
+async function wipe(id){const asked=db.Players.find(x=>x.id==id);if(!asked||!await sure(`Wipe all data for "${asked.name}"? Their saved game data is reset. Roblox details, game passes and play history stay.`))return;
+const p=db.Players.find(x=>x.id==id);if(!p)return;const old={...p};Object.assign(p,Object.fromEntries(SCHEMA.Players.filter(([k])=>!LOCKED.includes(k)&&k!='notes').map(([k])=>[k,STATS.includes(k)?'0':''])));note('Wiped '+old.name);save();render();
 toast('Data wiped',['Undo',()=>{const now=db.Players.find(x=>x.id==id);if(now){Object.assign(now,old);save();render()}}])}
-const playerTop=x=>`<div class="who">${faceBox(x)}<div><h3>${esc(x.name)}</h3><small>User ID ${x.id}${face(x.id)?.username?' · @'+esc(face(x.id).username):''}</small><br><small>Win rate: ${+x.racesPlayed?Math.round(x.racesWon/x.racesPlayed*100)+'%':'no races yet'}</small></div></div>`;
+const playerTop=x=>`<div class="who">${faceBox(x)}<div><h3>${esc(x.name)}</h3><small>User ID ${x.id}${face(x.id)?.username?' · @'+esc(face(x.id).username):''}</small></div></div>${tiles([['Leaderboard','#'+rank(x)],['Win rate',+x.racesPlayed?Math.round(x.racesWon/x.racesPlayed*100)+'%':'No races'],['Playtime',hours(x.playtime)],['Average session',session(x.playtime,x.sessions)],['Sessions',fmt(+x.sessions||0)]])}
+<p class="locked"><small>First joined: ${esc(nice(x.joined)||'Not yet')} · Last seen: ${esc(nice(x.seen)||'Not yet')} · Game passes: ${esc(lines(x.passes).join(', ')||'None')}</small></p><small>Game data you can edit</small>`;
 // Your own profile as the first example, added once
-function sample(){if(db.Players.length){keepLocal('sampled','1');return}if(stored('sampled')||binned().some(e=>e.from=='Players'))return;keepLocal('sampled','1');
-db.Players.push({id:7570433522,name:'hundred',coins:'12500',racesWon:'48',racesPlayed:'91',leaderboard:'1',level:'17',xp:'8450',playtime:'36',bestLap:'62.4',winStreak:'5',car:'Starter Kart',cars:'Starter Kart\nDrift Racer',passes:'VIP',joined:iso(-60),seen:iso(0),notes:''});save()}
+function sample(){const old=db.Players.find(p=>p.id==7570433522&&p.sessions===undefined);if(old){old.sessions='52';save()}if(db.Players.length){keepLocal('sampled','1');return}if(stored('sampled')||binned().some(e=>e.from=='Players'))return;keepLocal('sampled','1');
+db.Players.push({id:7570433522,name:'hundred',coins:'12500',racesWon:'48',racesPlayed:'91',level:'17',xp:'8450',playtime:'36',sessions:'52',bestLap:'62.4',winStreak:'5',car:'Starter Kart',cars:'Starter Kart\nDrift Racer',passes:'VIP',joined:iso(-60),seen:iso(0),notes:''});save()}
 
 // Updates: restart by itself once downloaded, but never while you are in the middle of something
 let upd={},wait=10;
@@ -322,8 +330,9 @@ const extras=x=>`<small>Checklist</small><div id="steps">${steps(x.checklist).ma
 const shots=new Map();
 const thumb=async(img,path)=>{try{if(!shots.has(path))shots.set(path,await window.store.image(path));img.src=shots.get(path)}catch{img.alt='Image could not load'}};
 function edit(id,preset,where=page){const x={...(db[where].find(i=>i.id==id)||preset||{})},dlg=$('dialog');if(dlg.open)return;
-dlg.innerHTML=`<form method="dialog">${where=='Players'?playerTop(x)+'<div class="grid">':''}${SCHEMA[where].map(([k,l,t],i)=>{const v=esc(x[k]),o=t=='project'?['',...db.Projects.map(p=>p.name)]:t=='release'?[['','None'],...db.Releases.filter(r=>r.status!='Released'||r.id==x.release).map(r=>[String(r.id),r.name])]:t=='person'||t=='people'?['',...db.Team.map(m=>m.name)]:Array.isArray(t)?t:null;
-return `<label>${l}${o?`<select name="${k}" ${t=='people'?'multiple':''}>${o.map(n=>{const [val,text]=Array.isArray(n)?n:[n,n];return `<option value="${esc(val)}" ${String(x[k]??'').split(', ').includes(val)?'selected':''}>${esc(text)}</option>`}).join('')}</select>`:t=='area'?`<textarea name="${k}">${v}</textarea>`:`<input name="${k}" type="${t||'text'}" value="${v}" ${i?'':'required pattern=".*\\S.*"'} ${t=='number'?'min="0" step="any"'+(k=='progress'?' max="100"':''):''}>`}</label>`}).join('')}${where=='Players'?'</div>':''}${where=='Tasks'?extras(x):''}<button value="save">Save</button> <button value="x" formnovalidate>Cancel</button> ${x.id?'<button value="del" formnovalidate>Delete</button>':''}${where=='Players'?' <button value="wipe" class="down" formnovalidate>Wipe data</button>':''}</form>`;
+const fields=where=='Players'?SCHEMA.Players.filter(f=>!LOCKED.includes(f[0])):SCHEMA[where];
+dlg.innerHTML=`<form method="dialog">${where=='Players'?playerTop(x)+'<div class="grid">':''}${fields.map(([k,l,t],i)=>{const v=esc(x[k]),o=t=='project'?['',...db.Projects.map(p=>p.name)]:t=='release'?[['','None'],...db.Releases.filter(r=>r.status!='Released'||r.id==x.release).map(r=>[String(r.id),r.name])]:t=='person'||t=='people'?['',...db.Team.map(m=>m.name)]:Array.isArray(t)?t:null;
+return `<label>${l}${o?`<select name="${k}" ${t=='people'?'multiple':''}>${o.map(n=>{const [val,text]=Array.isArray(n)?n:[n,n];return `<option value="${esc(val)}" ${String(x[k]??'').split(', ').includes(val)?'selected':''}>${esc(text)}</option>`}).join('')}</select>`:t=='area'?`<textarea name="${k}">${v}</textarea>`:`<input name="${k}" type="${t||'text'}" value="${v}" ${i||where=='Players'?'':'required pattern=".*\\S.*"'} ${t=='number'?'min="0" step="any"'+(k=='progress'?' max="100"':''):''}>`}</label>`}).join('')}${where=='Players'?'</div>':''}${where=='Tasks'?extras(x):''}<button value="save">Save</button> <button value="x" formnovalidate>Cancel</button> ${x.id?'<button value="del" formnovalidate>Delete</button>':''}${where=='Players'?' <button value="wipe" class="down" formnovalidate>Wipe data</button>':''}</form>`;
 const q=n=>dlg.querySelector(n),addStep=()=>{const i=q('#newstep');if(!i.value.trim())return;q('#steps').insertAdjacentHTML('beforeend',stepRow({t:i.value.trim()}));i.value='';i.focus()};
 // Screenshots upload straight away; anything not kept is removed when the box closes
 let images=lines(x.images),added=[],sending=0,closed=false;
@@ -336,10 +345,10 @@ catch(e){warn('Image did not upload: '+e.message.replace(/^.*Error: /,''))}
 sending--;if(!closed){q('button[value=save]').disabled=sending>0;drawShots()}}}
 if(where=='Tasks'){drawShots();q('#shot').onchange=e=>{e.stopPropagation();attach([...e.target.files]);e.target.value=''}}
 dlg.onpaste=where=='Tasks'?e=>{const files=[...e.clipboardData.files].filter(f=>f.type.startsWith('image/'));if(files.length){e.preventDefault();attach(files)}}:null;
-const read=()=>{const fd=new FormData(q('form'));return Object.fromEntries(SCHEMA[where].map(([k])=>[k,fd.getAll(k).filter(Boolean).join(', ').trim()]))};
+const read=()=>{const fd=new FormData(q('form'));return Object.fromEntries(fields.map(([k])=>[k,fd.getAll(k).filter(Boolean).join(', ').trim()]))};
 const checks=()=>[...dlg.querySelectorAll('.step-row')].map(d=>`[${d.querySelector('input').checked?'x':' '}] ${d.querySelector('span').textContent}`).join('\n');
 let downOut=false;const outside=e=>{const b=dlg.getBoundingClientRect();return e.target===dlg&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)};
-dlg.onmousedown=e=>downOut=outside(e);
+dlg.onmousedown=e=>{downOut=outside(e)};
 const was=read(),wasChecks=where=='Tasks'?checks():'';
 dlg.onclick=e=>{if(downOut&&outside(e)){dlg.close('x');return}if(e.target.id=='addstep')addStep();else if(e.target.dataset.drop!==undefined)e.target.parentNode.remove();else if(e.target.dataset.unimg){images=images.filter(p=>p!==e.target.dataset.unimg);drawShots()}};
 dlg.onkeydown=e=>{if(e.key=='Enter'&&e.target.id=='newstep'){e.preventDefault();addStep()}else if(e.key=='Enter'&&e.target.id=='newcomment'){e.preventDefault();q('button[value=save]').click()}};
