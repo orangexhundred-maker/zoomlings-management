@@ -12,4 +12,5 @@ jobs:
       - run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
         shell: bash
       - run: npx electron-builder --win nsis --publish always -c.publish.provider=github -c.publish.releaseType=release
+        shell: bash
         env: {GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
