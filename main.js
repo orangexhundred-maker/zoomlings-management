@@ -1,10 +1,11 @@
 const {app,BrowserWindow,ipcMain,Menu,shell,dialog,Tray,nativeImage,safeStorage,powerMonitor}=require('electron'),path=require('path'),fs=require('fs'),api=require('./auth');
 app.on('web-contents-created',(e,w)=>{w.on('will-navigate',ev=>ev.preventDefault());w.setWindowOpenHandler(()=>({action:'deny'}))});
+const today=new Date(),seasonIcon=today.getMonth()==11||(today.getMonth()==0&&today.getDate()<=6)?'icon-xmas.png':'icon.png';
 if(!app.requestSingleInstanceLock())app.quit();else app.whenReady().then(()=>{Menu.setApplicationMenu(null);app.setAppUserModelId('local.studiodesk');
 // Left by an update: come back the way the window was, without popping up over what you are doing
 const after=path.join(app.getPath('userData'),'after-update');let was='';
 try{was=fs.readFileSync(after,'utf8');fs.unlinkSync(after)}catch{}
-const win=new BrowserWindow({show:was!='hidden'&&was!='minimized',width:1320,height:840,minWidth:860,minHeight:560,title:'Zoomlings Management',icon:path.join(__dirname,'icon.png'),backgroundColor:'#14161a',
+const win=new BrowserWindow({show:was!='hidden'&&was!='minimized',width:1320,height:840,minWidth:860,minHeight:560,title:'Zoomlings Management',icon:path.join(__dirname,seasonIcon),backgroundColor:'#14161a',
 webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,sandbox:true,nodeIntegration:false,devTools:!app.isPackaged,backgroundThrottling:false}});
 // Stay signed in until Sign out: the token is kept encrypted for this Windows user
 const resume=path.join(app.getPath('userData'),'resume');
@@ -13,7 +14,7 @@ api.onToken(t=>{try{if(!t)fs.rmSync(resume,{force:true});else if(safeStorage.isE
 (async()=>{try{if(fs.existsSync(resume)){await api.resume(safeStorage.decryptString(fs.readFileSync(resume)));return await win.loadFile('index.html')}}catch(e){console.log(e.message);if(!e.status&&e.name=='TypeError')return win.loadFile('index.html')}await win.loadFile('login.html')})();
 // Closing hides to the tray so reminders keep working
 let quitting=false;const show=()=>{if(win.isMinimized())win.restore();win.show();win.focus()};
-const tray=new Tray(nativeImage.createFromPath(path.join(__dirname,'icon.png')).resize({width:16}));
+const tray=new Tray(nativeImage.createFromPath(path.join(__dirname,seasonIcon)).resize({width:16}));
 tray.setToolTip('Zoomlings Management');tray.setContextMenu(Menu.buildFromTemplate([{label:'Open',click:show},{label:'Quit',click:()=>app.quit()}]));tray.on('click',show);
 if(was=='minimized')win.minimize();
 win.on('close',e=>{if(!quitting){e.preventDefault();win.hide()}});app.on('before-quit',()=>{quitting=true});app.on('second-instance',show);
