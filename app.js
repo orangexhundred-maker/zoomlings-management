@@ -25,7 +25,7 @@ Team:['Nova','Brick','Pixel','Quill','Echo','Atlas'].map((name,i)=>({id:20+i,nam
 Announcements:[{id:30,name:'Harbour update playtest',body:'Join the playtest this week.',category:'Event',date:iso(0),pinned:'Yes'}],
 Changelog:[{id:40,name:'New delivery missions',version:'1.4.0',category:'Added',date:iso(-6)}],'My Tasks':[],Notes:[]});
 // Collections without a normal edit form
-const COLLECTIONS=[...Object.keys(SCHEMA),'Inbox','Trash','My Trash'],PRIVATE=['My Tasks','Notes'];
+const COLLECTIONS=[...Object.keys(SCHEMA),'Inbox','Trash','My Trash','Faces'],PRIVATE=['My Tasks','Notes'];
 let last=0;const uid=()=>last=Math.max(Date.now(),last+1);
 let page='Dashboard',range=30,query='',base=new Map(),chain=Promise.resolve();
 const db={settings:{theme:'dark',accent:'#2383e2',mini:false},log:[]};
@@ -131,7 +131,8 @@ try{localStorage.setItem('sent',JSON.stringify(sent.slice(-200)))}catch{}}
 let view='board',filterOpen=false,filt={assignee:'',priority:'',project:'',due:''};
 const ring=s=>`<span class="st s${STATUS.indexOf(s)}" title="${esc(s)}"></span>`;
 const tid=x=>'ZL-'+String(x.id).slice(-4);
-const avatar=n=>n?`<i class="av ${n==LEADS[1]?'alt':''}" title="${esc(n)}">${esc(n[0].toUpperCase())}</i>`:'<i class="av none" title="Unassigned">?</i>';
+const faceOf=n=>db.Faces.find(f=>f.name==String(n).toLowerCase())?.url;
+const avatar=n=>n&&faceOf(n)?.startsWith('https://cdn.discordapp.com/')?`<img class="av" src="${esc(faceOf(n))}" title="${esc(n)}" alt="${esc(n)}">`:n?`<i class="av ${n==LEADS[1]?'alt':''}" title="${esc(n)}">${esc(n[0].toUpperCase())}</i>`:'<i class="av none" title="Unassigned">?</i>';
 const dueChip=x=>x.due?`<span class="pill" ${x.status!='Completed'&&x.due<iso(0)?'data-v="High"':''}>${esc(nice(x.due))}</span>`:'';
 const DUE={'Overdue':x=>x.due&&x.due<iso(0)&&x.status!='Completed','Next 7 days':x=>x.due&&x.due>=iso(0)&&x.due<=iso(7),'No date':x=>!x.due};
 const matches=x=>(!filt.assignee||(filt.assignee=='Unassigned'?!x.assignee:x.assignee==filt.assignee))&&(!filt.priority||x.priority==filt.priority)&&(!filt.project||x.project==filt.project)&&(!filt.due||DUE[filt.due](x));
@@ -319,6 +320,7 @@ if(where=='Players')add('Wipe data',()=>wipe(id));
 if(where=='Tasks'){for(const s of STATUS)if(s!=x.status)add('Move to '+s,()=>change(x,{status:s},`${x.name} moved to ${s}`));
 for(const n of LEADS)if(n!=x.assignee)add('Assign to '+n,()=>change(x,{assignee:n}))}
 if(where!='Assets'&&where!='Players')add('Duplicate',()=>{db[where].push({...x,id:uid(),name:x.name+' (copy)'});save();render()});
+if(where=='Tasks'||where=='Releases')add('Copy for Discord',()=>navigator.clipboard.writeText(discordText(where,x).slice(0,2000)));
 add('Delete',()=>remove(where,id));
 const m=document.createElement('div');m.id='ctx';m.className='menu';
 for(const [t,f] of items){const b=document.createElement('button');b.textContent=t;if(t=='Delete')b.className='down';b.onclick=ev=>{ev.stopPropagation();closeMenu();f()};m.append(b)}
@@ -370,7 +372,7 @@ const thumb=async(img,path)=>{try{if(!shots.has(path))shots.set(path,await windo
 function edit(id,preset,where=page){const x={...(db[where].find(i=>i.id==id)||preset||{})},dlg=$('dialog');if(dlg.open)return;
 const fields=where=='Players'?SCHEMA.Players.filter(f=>!LOCKED.includes(f[0])&&!['car','cars'].includes(f[0])):SCHEMA[where];
 dlg.innerHTML=`<form method="dialog">${where=='Players'?playerForm(x):`<h2>${x.id?'Edit':'New'} ${({Projects:'project',Tasks:'task','My Tasks':'task',Releases:'release',Announcements:'announcement',Changelog:'change',Notes:'note',Team:'member',Assets:'file'})[where]||'item'}</h2>`+fields.map(([k,l,t],i)=>{const v=esc(x[k]),o=t=='project'?['',...db.Projects.map(p=>p.name)]:t=='release'?[['','None'],...db.Releases.filter(r=>r.status!='Released'||r.id==x.release).map(r=>[String(r.id),r.name])]:t=='person'||t=='people'?['',...db.Team.map(m=>m.name)]:Array.isArray(t)?t:null;
-return `<label>${l}${o?`<select name="${k}" ${t=='people'?'multiple':''}>${o.map(n=>{const [val,text]=Array.isArray(n)?n:[n,n];return `<option value="${esc(val)}" ${String(x[k]??'').split(', ').includes(val)?'selected':''}>${esc(text)}</option>`}).join('')}</select>`:t=='area'?`<textarea name="${k}">${v}</textarea>`:`<input name="${k}" type="${t||'text'}" value="${v}" ${i||where=='Players'?'':'required pattern=".*\\S.*"'} ${t=='number'?`min="0" step="${WHOLE.includes(k)?1:'any'}"`+(k=='progress'?' max="100"':'')+(where=='Players'?' required':''):''}>`}</label>`}).join('')}${where=='Tasks'?extras(x):''}<div class="buttons"><button value="save">Save</button> <button value="x" formnovalidate>Cancel</button> ${x.id?'<button value="del" formnovalidate>Delete</button>':''}${where=='Players'?' <button value="wipe" class="down" formnovalidate>Wipe data</button>':''}</div></form>`;
+return `<label>${l}${o?`<select name="${k}" ${t=='people'?'multiple':''}>${o.map(n=>{const [val,text]=Array.isArray(n)?n:[n,n];return `<option value="${esc(val)}" ${String(x[k]??'').split(', ').includes(val)?'selected':''}>${esc(text)}</option>`}).join('')}</select>`:t=='area'?`<textarea name="${k}">${v}</textarea>`:`<input name="${k}" type="${t||'text'}" value="${v}" ${i||where=='Players'?'':'required pattern=".*\\S.*"'} ${t=='number'?`min="0" step="${WHOLE.includes(k)?1:'any'}"`+(k=='progress'?' max="100"':'')+(where=='Players'?' required':''):''}>`}</label>`}).join('')}${where=='Tasks'?extras(x):''}<div class="buttons"><button value="save">Save</button> <button value="x" formnovalidate>Cancel</button>${x.id&&(where=='Tasks'||where=='Releases')?` <button type="button" data-copydc="${where}:${x.id}">Copy for Discord</button>`:''} ${x.id?'<button value="del" formnovalidate>Delete</button>':''}${where=='Players'?' <button value="wipe" class="down" formnovalidate>Wipe data</button>':''}</div></form>`;
 const q=n=>dlg.querySelector(n),addStep=()=>{const i=q('#newstep');if(!i.value.trim())return;q('#steps').insertAdjacentHTML('beforeend',stepRow({t:i.value.trim()}));i.value='';i.focus()};
 // Screenshots upload straight away; anything not kept is removed when the box closes
 let images=lines(x.images),added=[],sending=0,closed=false;

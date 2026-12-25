@@ -22,6 +22,7 @@ exports.login=async open=>{if(url.includes('YOUR-PROJECT'))throw Error('Fill in 
  if(!await call('/rest/v1/rpc/is_allowed',{method:'POST',body:{}})){forget();throw Error('This Discord account does not have access.')}
 };
 exports.me=async()=>{await fresh();const m=(await call('/auth/v1/user')).user_metadata||{};return m.custom_claims?.global_name||m.full_name||m.name||''};
+exports.face=async()=>{await fresh();const m=(await call('/auth/v1/user')).user_metadata||{};return {name:m.custom_claims?.global_name||m.full_name||m.name||'',url:m.avatar_url||''}};
 exports.logout=async()=>{try{await call('/auth/v1/logout?scope=local',{method:'POST'})}catch{}forget()};
 const file=async(method,path,body,type)=>{await fresh();const r=await fetch(url+'/storage/v1/object/'+path,{method,body,headers:{apikey:key,Authorization:'Bearer '+session.access_token,...(type&&{'Content-Type':type})}});
  if(!r.ok)throw Error((await r.json().catch(()=>({}))).message||'Request failed ('+r.status+')');return r};

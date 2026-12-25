@@ -20,7 +20,7 @@ win.on('close',e=>{if(!quitting){e.preventDefault();win.hide()}});app.on('before
 const handle=(n,f)=>ipcMain.handle(n,async(e,a)=>{if(!e.senderFrame.url.startsWith('file:'))throw Error('Blocked');return f(a)});
 handle('login',async()=>{await api.login(u=>shell.openExternal(u));await win.loadFile('index.html');
 if(win.isMinimized())win.restore();win.setAlwaysOnTop(true);win.show();win.focus();win.setAlwaysOnTop(false)});
-handle('me',api.me);handle('ask',api.ask);handle('logout',async()=>{await api.logout();await win.loadFile('login.html')});
+handle('me',api.me);handle('face',api.face);handle('status',p=>require('./discord').status(win.isVisible()?p:null));handle('ask',api.ask);handle('logout',async()=>{await api.logout();await win.loadFile('login.html')});
 const dir=path.join(app.getPath('userData'),'backups');
 // One importable backup per day, newest 14 kept (the free database has none)
 const backup=rows=>{const file=path.join(dir,new Date().toISOString().slice(0,10)+'.json');if(!rows.length||fs.existsSync(file))return;
