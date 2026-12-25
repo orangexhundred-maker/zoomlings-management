@@ -10,13 +10,21 @@ concurrency: {group: release}
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: 3.0.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: 22}
       - run: npm install
-      - run: npm version "3.0.${GITHUB_RUN_NUMBER}" --no-git-tag-version --allow-same-version
+      - run: npm version "$VERSION" --no-git-tag-version --allow-same-version
         shell: bash
-      - run: npx electron-builder --win nsis --publish always -c.publish.provider=github -c.publish.releaseType=release
+      # One hidden release is made first, so every file goes into the same place
+      - run: gh release create "v$VERSION" --draft --title "$VERSION" --notes "" --target "$GITHUB_SHA"
         shell: bash
-        env: {GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
+      - run: npx electron-builder --win nsis --publish always -c.publish.provider=github -c.publish.releaseType=draft
+        shell: bash
+      # Only shown to the app once all the files are there
+      - run: gh release edit "v$VERSION" --draft=false --latest
+        shell: bash
