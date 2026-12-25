@@ -28,8 +28,8 @@ exports.fetchFile=async path=>Buffer.from(await (await file('GET','authenticated
 exports.removeFile=async path=>{await file('DELETE','files/'+safe(path))};
 exports.token=()=>session?.refresh_token;
 exports.resume=async t=>{session={refresh_token:t,expires:0};await fresh();if(!await call('/rest/v1/rpc/is_allowed',{method:'POST',body:{}})){session=null;throw Error('No access')}};
-const PRIVATE=['My Tasks','Notes'];
+const PRIVATE=['My Tasks','Notes','My Trash'];
 exports.ask=async({messages,today})=>{await fresh();return (await call('/functions/v1/assistant',{method:'POST',body:{messages,today}})).text};
-exports.pull=async()=>{await fresh();return call('/rest/v1/items?select=collection,id,data&deleted=is.false&order=id&limit=1000')};
+exports.pull=async()=>{await fresh();const all=[];for(let from=0;;from+=1000){const page=await call('/rest/v1/items?select=collection,id,data&deleted=is.false&order=scope,collection,id&limit=1000&offset='+from);all.push(...page);if(page.length<1000)return all}};
 exports.push=async rows=>{await fresh();const me=(await call('/auth/v1/user')).id;
  await call('/rest/v1/items?on_conflict=scope,collection,id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates'},body:rows.map(r=>({...r,scope:PRIVATE.includes(r.collection)?me:'shared'}))})};
