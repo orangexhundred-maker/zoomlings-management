@@ -6,7 +6,10 @@ const steps=v=>lines(v).map(l=>({done:/^\[x\]/i.test(l),t:l.replace(/^\[[ x]\]\s
 const prog=p=>{const t=db.Tasks.filter(x=>x.project==p.name);return t.length?Math.round(t.filter(x=>x.status=='Completed').length/t.length*100):Math.min(100,+p.progress||0)};
 const STATUS=['Backlog','To Do','In Progress','In Review','Completed'],PRI=['Low','Medium','High'],DEPT=['Development','Building','UI/UX','QA','Media','Management'];
 // [key,label,type or options]; the first field is required
+const AREAS={'Game assets':['Model','Animation','Audio','Texture','UI','Script','Other'],Media:['TikTok video','Thumbnail','Icon','Trailer','Screenshot','Other'],Documents:['Plan','Design notes','Other']};
+const TYPES=[...new Set(Object.values(AREAS).flat())];
 const SCHEMA={
+Assets:[['name','Name'],['area','Area',Object.keys(AREAS)],['type','Type',TYPES]],
 Projects:[['name','Name'],['description','Description','area'],['status','Status',['Planning','Active','On hold','Completed']],['priority','Priority',PRI],['lead','Team members','people'],['due','Deadline','date'],['progress','Completion % (only used if it has no tasks)','number']],
 Tasks:[['name','Title'],['description','Description','area'],['status','Status',STATUS],['priority','Priority',PRI],['assignee','Assignee','person'],['project','Project','project'],['due','Deadline','date']],
 Announcements:[['name','Title'],['body','Message','area'],['category','Category',['Studio','Release','Event']],['date','Publication date','date'],['pinned','Pinned',['No','Yes']]],
@@ -37,9 +40,10 @@ if($('dialog').open||JSON.stringify([...rows()])!==before)return;
 Object.keys(SCHEMA).forEach(c=>db[c]=got.filter(r=>r.collection==c).map(r=>({...r.data,id:Number(r.id)})));
 base=snap(rows());$('#sync').textContent='';if(JSON.stringify([...rows()])!==before&&document.activeElement?.id!='q')render()}).catch(fail);
 const note=t=>{db.log.unshift({t,at:new Date().toLocaleString()});db.log.length=Math.min(db.log.length,50)};
-const NAV={Overview:['Dashboard','Assistant'],'Studio management':['Projects','Tasks','Team','Announcements','Changelog'],'Game analytics':['Analytics Overview'],Personal:['My Tasks','Notes','Calendar'],System:['Settings']};
+const NAV={Overview:['Dashboard','Assistant'],'Studio management':['Projects','Tasks','Assets','Team','Announcements','Changelog'],'Game analytics':['Analytics Overview'],Personal:['My Tasks','Notes','Calendar'],System:['Settings']};
 const ANALYTICS=['Analytics Overview','Player Analytics','Retention','Engagement','Revenue','Acquisition','Live Activity'];
-const ORDER=['Dashboard','Assistant','Projects','Tasks','Team','Announcements','Changelog',...ANALYTICS,'My Tasks','Notes','Calendar','Settings'];
+const ORDER=['Dashboard','Assistant','Projects','Tasks','Team','Announcements','Changelog',...ANALYTICS,'My Tasks','Notes','Calendar','Settings','Assets'];
+const label=n=>n=='Announcements'?'Game Announcements':n;
 const tabs=()=>ANALYTICS.includes(page)?`<div class="toolbar">${ANALYTICS.map(n=>`<button data-page="${n}" class="${n==page?'on':''}">${n=='Analytics Overview'?'Overview':n.replace(' Analytics','s')}</button>`).join('')}</div>`:'';
 const sum=(a,k)=>a.reduce((t,x)=>t+x[k],0),avg=(a,k)=>sum(a,k)/a.length,fmt=n=>n.toLocaleString(undefined,{maximumFractionDigits:1});
 const COL=['#4a9eda','#5fa88c','#c9975d'];
@@ -63,7 +67,7 @@ const VIEWS={'Analytics Overview':[Object.keys(M).join(' '),['dau','revenue','cc
 const NAMES={dau:'Daily active users',revenue:'Estimated revenue (R$)',ccu:'Concurrent players',fresh:'New players',returning:'Returning players',d1:'Day 1 retention %',d7:'Day 7 retention %',mins:'Session minutes',hours:'Playtime hours',sessions:'Sessions',dev:'Developer products',pass:'Game passes',prem:'Premium payouts'};
 const pick=()=>`<select id="range">${[7,30,90].map(n=>`<option value="${n}" ${n==range?'selected':''}>Last ${n} days</option>`).join('')}</select>`;
 const pill=v=>v?`<span class="pill" data-v="${esc(v)}">${esc(v)}</span>`:'';
-const head=(extra='')=>`<header><div><h1>${page}</h1><small>${new Date().toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}</small></div>${extra}</header>${tabs()}`;
+const head=(extra='')=>`<header><div><h1>${label(page)}</h1><small>${new Date().toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}</small></div>${extra}</header>${tabs()}`;
 let shown;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList?.add('show');setTimeout(()=>t.classList?.remove('show'),2000)};
 function analytics(){const a=Analytics.days().slice(-range),[keys,charts]=VIEWS[page];let h=head(pick())+'<p><small>Simulated demonstration data, not from Roblox. Revenue is an estimate, not verified earnings.</small></p>'+kpis(keys.split(' ').map(k=>M[k]))+charts.map(k=>chart(a,k,NAMES[k])).join('');
 if(page!='Retention')h+=weekdays(a);
@@ -90,10 +94,10 @@ return `<div class="hi"><header><div><h1>Good ${h<12?'morning':h<18?'afternoon':
 ${overview()}<input id="quick" value="${esc(quick)}" placeholder="Add a task and press Enter" aria-label="Quick add task">
 <div class="three"><div>${group('To do',todo||empty('Tasks','You’re all caught up','Nothing urgent right now'))}${group('Up next',open.slice().sort((a,b)=>String(a.due||'9').localeCompare(b.due||'9')).slice(0,6).map(x=>row('Tasks',esc(x.name),esc(x.assignee||'Unclaimed')+', '+esc(x.status),x.due?when(x.due):'')).join('')||empty('Tasks','No open tasks','Type above to create one'))}</div>
 <div>${group('Team workload',workload())}${group('Project progress',db.Projects.slice(0,6).map(x=>bar(esc(x.name),`${esc(x.status)}, ${prog(x)}%`,prog(x),'Projects')).join('')||empty('Projects','No projects yet','Create your first project'))}${group('Coming up',all.filter(x=>x.due>=today).slice(0,5).map(x=>row(x.p,esc(x.name),x.p,when(x.due))).join('')||empty('Calendar','No deadlines','Add dates to see them here'))}</div>
-<div>${group('Game today (demo data)',stat('Player Analytics','Daily active users',d.dau)+stat('Live Activity','Concurrent players',d.ccu)+stat('Revenue','Estimated R$',d.revenue)+stat('Player Analytics','New players',d.fresh)+stat('Engagement','Visits',d.sessions))}${group('Announcements',db.Announcements.slice(0,3).map(x=>row('Announcements',esc(x.name),esc(nice(x.date)))).join('')||empty('Announcements','Nothing posted yet','Share an update'))}${group('Recent activity',db.log.slice(0,4).map(x=>row('Dashboard',esc(x.t),esc(x.at),'')).join('')||empty('Changelog','No activity yet','Your changes show here'))}</div></div></div>`}
+<div>${group('Game today (demo data)',stat('Player Analytics','Daily active users',d.dau)+stat('Live Activity','Concurrent players',d.ccu)+stat('Revenue','Estimated R$',d.revenue)+stat('Player Analytics','New players',d.fresh)+stat('Engagement','Visits',d.sessions))}${group('Game announcements',db.Announcements.slice(0,3).map(x=>row('Announcements',esc(x.name),esc(nice(x.date)))).join('')||empty('Announcements','Nothing posted yet','Share an update'))}${group('Recent activity',db.log.slice(0,4).map(x=>row('Dashboard',esc(x.t),esc(x.at),'')).join('')||empty('Changelog','No activity yet','Your changes show here'))}</div></div></div>`}
 function projects(){const items=db.Projects.filter(x=>Object.values(x).join(' ').toLowerCase().includes(query.toLowerCase()));
 return head(`<input id="q" placeholder="Search projects" value="${esc(query)}"><button data-edit="new">Add</button>`)+(items.length?'<div class="two">'+items.map(p=>{const t=db.Tasks.filter(x=>x.project==p.name),open=t.filter(x=>x.status!='Completed');
-return `<div class="panel"><header><div><h3>${esc(p.name)}</h3>${pill(p.status)} ${pill(p.priority)}</div><button data-edit="${p.id}">Edit</button></header><p>${esc(p.description||'No description yet.')}</p><small>Lead: ${esc(p.lead||'Not set')}. Deadline: ${esc(nice(p.due)||'Not set')}. ${t.length-open.length} of ${t.length} tasks done.</small><div class="bar"><u style="display:block;width:${prog(p)}%"></u></div><small>${prog(p)}% complete</small>${open.slice(0,6).map(x=>`<p>${pill(x.status)} ${esc(x.name)}</p>`).join('')}</div>`}).join('')+'</div>':'<div class="panel">No projects found. Press Add to create one.</div>')}
+return `<div class="panel" data-ctx="Projects" data-id="${p.id}"><header><div><h3>${esc(p.name)}</h3>${pill(p.status)} ${pill(p.priority)}</div><button data-edit="${p.id}">Edit</button></header><p>${esc(p.description||'No description yet.')}</p><small>Lead: ${esc(p.lead||'Not set')}. Deadline: ${esc(nice(p.due)||'Not set')}. ${t.length-open.length} of ${t.length} tasks done.</small><div class="bar"><u style="display:block;width:${prog(p)}%"></u></div><small>${prog(p)}% complete</small>${open.slice(0,6).map(x=>`<p>${pill(x.status)} ${esc(x.name)}</p>`).join('')}</div>`}).join('')+'</div>':'<div class="panel">No projects found. Press Add to create one.</div>')}
 function team(){return head()+'<div class="two">'+LEADS.map(l=>`<div>${group(l+', Project Lead',db.Tasks.filter(x=>x.assignee==l&&x.status!='Completed').map(x=>row('Tasks',esc(x.name),esc(x.status),esc(nice(x.due)))).join('')||empty('Tasks','No open tasks','Assign one from Tasks'))}</div>`).join('')+'</div>'+group('Workload',workload())}
 function notify(test){if(db.settings.notify=='off'&&!test)return;const day=iso(0);let sent=[];try{sent=JSON.parse(localStorage.getItem('sent'))||[]}catch{}
 if(test)return new Notification('Zoomlings',{body:'Notifications are working.'});
@@ -118,7 +122,7 @@ return bar+STATUS.map(s=>{const a=items.filter(x=>x.status==s);return a.length?`
 let cmds=[];
 const recent=()=>{try{return JSON.parse(localStorage.getItem('recent'))||[]}catch{return[]}};
 function commands(q){const l=q.trim().toLowerCase(),out=[];
-const go=n=>({label:'Go to '+n,hint:'Page',run:()=>{page=n;query='';render()}});
+const go=n=>({label:'Go to '+label(n),hint:'Page',run:()=>{page=n;query='';render()}});
 const open=(p,x)=>({label:x.name,hint:p=='Tasks'?tid(x):'Project',run:()=>{page=p;query='';render();edit(x.id)}});
 if(l){out.push(...ORDER.filter(n=>n.toLowerCase().includes(l)).map(go));
 for(const p of ['Tasks','Projects'])out.push(...db[p].filter(x=>(x.name+' '+(p=='Tasks'?tid(x):'')).toLowerCase().includes(l)).slice(0,5).map(x=>open(p,x)));
@@ -145,7 +149,7 @@ if(page=='Announcements')items.sort((a,b)=>(b.pinned=='Yes')-(a.pinned=='Yes')||
 const top=head(`<input id="q" placeholder="Search or filter" value="${esc(query)}"><button data-edit="new">Add</button>`);
 if(page=='Tasks')return top+tasks(items);
 const cols=f.filter(c=>c[2]!='area'),team=page=='Team';
-return top+table([...cols.map(c=>c[1]),...(team?['Open tasks']:[]),''],items.map(x=>[...cols.map(c=>['status','priority','category','pinned','done'].includes(c[0])?pill(x[c[0]]):esc(nice(x[c[0]]))),...(team?[db.Tasks.filter(t=>t.assignee==x.name&&t.status!='Completed').map(t=>esc(t.name)).join(', ')||'None']:[]),`<button data-edit="${x.id}">Open</button>`]))}
+return top+(page=='Announcements'?'<p><small>News about the game: updates, releases and events. Saving one here does not post it to players.</small></p>':'')+table([...cols.map(c=>c[1]),...(team?['Open tasks']:[]),''],items.map(x=>[...cols.map(c=>['status','priority','category','pinned','done'].includes(c[0])?pill(x[c[0]]):esc(nice(x[c[0]]))),...(team?[db.Tasks.filter(t=>t.assignee==x.name&&t.status!='Completed').map(t=>esc(t.name)).join(', ')||'None']:[]),`<button data-edit="${x.id}">Open</button>`]))}
 let month=0;
 function calendar(){const now=new Date(),first=new Date(now.getFullYear(),now.getMonth()+month,1),y=first.getFullYear(),m=first.getMonth();
 const ev=['Projects','Tasks','My Tasks'].flatMap(c=>db[c].map(x=>({...x,c}))),pad=n=>String(n).padStart(2,'0');
@@ -153,6 +157,50 @@ const cells=Array((first.getDay()+6)%7).fill('<div class="day blank"></div>');
 for(let i=1;i<=new Date(y,m+1,0).getDate();i++){const k=`${y}-${pad(m+1)}-${pad(i)}`;
 cells.push(`<div class="day ${k==iso(0)?'today':''}"><small>${i}</small>${ev.filter(e=>e.due==k).map(e=>`<button data-open="${e.c}" data-id="${e.id}" title="${esc(e.name)}">${esc(e.name)}</button>`).join('')}</div>`)}
 return head('<button data-month="-1" aria-label="Previous month">‹</button><button data-month="0">Today</button><button data-month="1" aria-label="Next month">›</button>')+`<h3>${first.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h3><div class="cal">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<b>${d}</b>`).join('')}${cells.join('')}</div>`}
+let area='Game assets',kind='',uploading=false;
+const size=n=>n>1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024)+' KB';
+function assets(){const mine=db.Assets.filter(x=>x.area==area),items=mine.filter(x=>(!kind||x.type==kind)&&x.name.toLowerCase().includes(query.toLowerCase()));
+return head(`<input id="q" placeholder="Search files" value="${esc(query)}">`)+`<div class="toolbar">${Object.keys(AREAS).map(a=>`<button data-area="${a}" class="${a==area?'on':''}">${a}</button>`).join('')}<span></span><label class="upload">${uploading?'Uploading…':'Upload to '+(kind||'Other')}<input type="file" id="upload" multiple ${uploading?'disabled':''}></label></div>
+<div class="toolbar">${['',...AREAS[area]].map(t=>`<button class="tag ${t==kind?'on':''}" data-kind="${t}">${t||'All'}</button>`).join('')}</div>
+<p><small>Pick a type first, then upload. 50 MB per file, about 1 GB in total on the free plan (${size(db.Assets.reduce((t,x)=>t+(+x.size||0),0))} used). Right-click a file for options.</small></p>`+(items.length?`<div class="files">${items.map(x=>`<div class="file" data-ctx="Assets" data-id="${x.id}"><b title="${esc(x.name)}">${esc(x.name)}</b><small>${esc(x.type)} · ${size(+x.size)}</small><small>${esc(x.by||'')} ${esc(nice(x.date))}</small><button data-get="${x.id}">Download</button></div>`).join('')}</div>`:'<div class="panel">Nothing here yet.</div>')}
+async function upload(files){uploading=true;render();const to={area,type:kind||'Other'};
+for(const f of files){try{if(f.size>52428800)throw Error('over 50 MB');const path=crypto.randomUUID()+(f.name.match(/\.[a-z0-9]{1,8}$/i)?.[0]||'');
+await window.store.upload({path,mime:f.type,bytes:new Uint8Array(await f.arrayBuffer())});db.Assets.push({id:Date.now(),name:f.name,...to,size:String(f.size),path,by:me,date:iso(0)});note('Uploaded '+f.name);save()}
+catch(e){alert(f.name+' did not upload: '+e.message.replace(/^.*Error: /,''))}}
+uploading=false;render()}
+const download=async id=>{const x=db.Assets.find(a=>a.id==id);if(!x)return;try{if(await window.store.download({path:x.path,name:x.name}))toast('Downloaded')}catch(e){alert('Download failed: '+e.message.replace(/^.*Error: /,''))}};
+async function remove(where,id){const x=db[where].find(i=>i.id==id);if(!x||!confirm(`Delete "${x.name}"? This affects both of you.`))return;
+if(where=='Assets')try{await window.store.removeFile(x.path)}catch(e){alert('Could not delete the file: '+e.message.replace(/^.*Error: /,''));return}
+db[where]=db[where].filter(i=>i.id!=id);note(`${where}: deleted ${x.name}`);save();render();toast('Deleted')}
+
+// Updates: restart by itself once downloaded, but never while you are in the middle of something
+let upd={},wait=10;
+const updText=()=>({checking:'Checking…',downloading:`Downloading ${upd.next} (${upd.percent||0}%)`,ready:`${upd.next} is ready. It restarts when you are not editing anything.`,latest:'You are up to date.',error:'Could not check. It will try again.'})[upd.state]||(upd.packaged===false?'Updates only work in the installed app.':'Checks every 2 minutes.');
+const idle=()=>!$('dialog').open&&!$('#palette').open&&!uploading&&!busy&&!quick.trim()&&!draft.trim()&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'');
+async function updates(action){if(!window.store.update)return;const before=JSON.stringify(upd);try{upd=await window.store.update(action)}catch{return}
+if(page=='Settings'&&JSON.stringify(upd)!==before)render()}
+const restart=async()=>{await chain;if($('#sync').textContent)return toast('Waiting to sync before updating');updates('install')};
+setInterval(async()=>{await updates();if(upd.state!='ready'||!idle()){wait=10;return}if(wait==10)toast('Update ready, restarting in 10 seconds');if(--wait<=0){wait=10;restart()}},1000);
+
+// Right-click menu
+const closeMenu=()=>$('#ctx')?.remove();
+document.oncontextmenu=e=>{closeMenu();if(e.target.closest('input,textarea,dialog'))return;
+let el=e.target.closest('[data-ctx],[data-edit],[data-open]');if(!el)el=e.target.closest('tr')?.querySelector('[data-edit]');if(!el)return;
+const where=el.dataset.ctx||el.dataset.open||page,id=el.dataset.id||el.dataset.edit,x=db[where]?.find(i=>i.id==id);if(!x)return;e.preventDefault();
+const items=[];const add=(t,f)=>items.push([t,f]);
+if(where=='Assets')add('Download',()=>download(id));
+add('Edit',()=>{page=where;render();edit(id)});
+if(where=='Tasks'){for(const s of STATUS)if(s!=x.status)add('Move to '+s,()=>{x.status=s;note(`${x.name} moved to ${s}`);save();render()});
+for(const n of LEADS)if(n!=x.assignee)add('Assign to '+n,()=>{x.assignee=n;save();render()})}
+if(where!='Assets')add('Duplicate',()=>{db[where].push({...x,id:Date.now(),name:x.name+' (copy)'});save();render()});
+add('Delete',()=>remove(where,id));
+const m=document.createElement('div');m.id='ctx';m.className='menu';
+for(const [t,f] of items){const b=document.createElement('button');b.textContent=t;if(t=='Delete')b.className='down';b.onclick=ev=>{ev.stopPropagation();closeMenu();f()};m.append(b)}
+document.body.append(m);m.style.left=Math.min(e.clientX,innerWidth-m.offsetWidth-8)+'px';m.style.top=Math.min(e.clientY,innerHeight-m.offsetHeight-8)+'px'};
+document.addEventListener('mousedown',e=>{if(!e.target.closest('#ctx'))closeMenu()});
+document.addEventListener('keydown',e=>{if(e.key=='Escape')closeMenu()});
+document.addEventListener('scroll',closeMenu,true);
+
 // Chat lives in memory only, so it clears when you sign out or quit
 let chat=[],draft='',busy=false;
 // Escape first, then allow only bold and code blocks
@@ -164,13 +212,13 @@ async function ask(text){text=text.trim();if(!text||busy)return;const talk=chat;
 try{const answer=await window.store.ask({messages:talk.filter(m=>m.role!='error').slice(-8),today:iso(0)});talk.push({role:'assistant',content:answer})}
 catch(e){talk.push({role:'error',content:e.message.replace(/^.*Error: /,'')})}
 busy=false;if(page=='Assistant'){render();bottom()}}
-function settings(){const s=db.settings;return head()+`<div style="max-width:320px"><label>Theme<select id="theme"><option ${s.theme=='dark'?'selected':''}>dark</option><option ${s.theme=='light'?'selected':''}>light</option></select></label><label>Accent colour<input type="color" id="accent" value="${s.accent}"></label><label>Sidebar<select id="mini"><option value="">Expanded</option><option value="1" ${s.mini?'selected':''}>Collapsed</option></select></label><label>Desktop notifications<select id="notify"><option value="on">On</option><option value="off" ${s.notify=='off'?'selected':''}>Off</option></select></label><button id="test">Send test notification</button> <button id="backups">Open backups folder</button> <button id="export">Export data</button> <label>Import data<input type="file" id="import" accept=".json"></label><p><small>Zoomlings Management. Updates install automatically. Analytics are simulated; no Roblox account is connected.</small></p></div>`}
+function settings(){const s=db.settings;return head()+`<div style="max-width:320px"><div class="panel"><b>Updates</b><p><small>Version ${esc(upd.version||'…')}. ${updText()}</small></p>${upd.state=='ready'?'<button id="restart">Restart now</button>':'<button id="check">Check for updates</button>'}</div><label>Theme<select id="theme"><option ${s.theme=='dark'?'selected':''}>dark</option><option ${s.theme=='light'?'selected':''}>light</option></select></label><label>Accent colour<input type="color" id="accent" value="${s.accent}"></label><label>Sidebar<select id="mini"><option value="">Expanded</option><option value="1" ${s.mini?'selected':''}>Collapsed</option></select></label><label>Desktop notifications<select id="notify"><option value="on">On</option><option value="off" ${s.notify=='off'?'selected':''}>Off</option></select></label><button id="test">Send test notification</button> <button id="backups">Open backups folder</button> <button id="export">Export data</button> <label>Import data<input type="file" id="import" accept=".json"></label><p><small>Zoomlings Management. Updates install automatically. Analytics are simulated; no Roblox account is connected.</small></p></div>`}
 const ICON=['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','M4 4h16v12H9l-5 4z','M3 6h6l2 2h10v11H3z','M4 12l5 5L20 6','M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-7 14-7 14 0M17 5a3 3 0 010 6M19 15l3 6','M3 10v4h4l10 5V5L7 10z','M12 7v5l4 2M12 21a9 9 0 110-18 9 9 0 010 18z','M4 20V10M12 20V4M20 20v-7','M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-8 16-8 16 0','M4 12a8 8 0 0114-5l2 2M20 4v5h-5M20 12a8 8 0 01-14 5','M13 2L4 14h7l-1 8 9-12h-7z','M12 2v20M17 6H9a3 3 0 000 6h6a3 3 0 010 6H6','M12 3v12M7 10l5 5 5-5M4 21h16','M3 12h4l3-8 4 16 3-8h4','M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1','M9 6h12M9 12h12M9 18h12','M5 3h14v18H5zM9 8h6M9 12h6','M4 5h16v16H4zM4 10h16M8 3v4M16 3v4','M4 7h16M4 17h16M9 4v6M15 14v6'];
-const icon=n=>`<svg class="i" viewBox="0 0 24 24"><path d="${ICON[ORDER.indexOf(n)]||ICON[0]}"/></svg>`;
+const icon=n=>`<svg class="i" viewBox="0 0 24 24"><path d="${n=='Assets'?'M4 4h7l2 3h7v13H4zM8 13h8M8 16h5':ICON[ORDER.indexOf(n)]||ICON[0]}"/></svg>`;
 const badge=n=>{const c=n=='Tasks'?db.Tasks.filter(x=>x.status!='Completed').length:n=='My Tasks'?db['My Tasks'].filter(x=>x.done!='Yes').length:0;return c?`<em>${c}</em>`:''};
 function render(){if(db.settings.accent=='#6c5cff')db.settings.accent='#2383e2';const s=db.settings,typing=document.activeElement?.id=='ask',quickAt=document.activeElement?.id=='quick'?document.activeElement.selectionStart:null;document.body.className=(s.theme=='light'?'light ':'')+(s.mini?'mini':'');document.body.style.setProperty('--acc',s.accent);
-$('nav').innerHTML='<button id="toggle" title="Collapse sidebar">≡</button><img class="logo" src="wordmark.png" alt="Zoomlings"><div class="quickbar"><button id="newtask">+ New task</button><button id="search">Search <kbd>Ctrl K</kbd></button></div><small id="sync" class="down"></small>'+Object.entries(NAV).map(([g,p])=>`<b>${g}</b>`+p.map(n=>`<a tabindex="0" title="${n}" class="${n==page||(n=='Analytics Overview'&&ANALYTICS.includes(page))?'on':''}" data-page="${n}">${icon(n)}<span>${n=='Analytics Overview'?'Analytics':n}</span>${badge(n)}</a>`).join('')).join('')+`<div class="me"><i>${esc((me||'Z')[0].toUpperCase())}</i><div><b>${esc(me||'Signed in')}</b><small>Zoomlings team</small></div><button id="logout" title="Sign out">Sign out</button></div><div class="modes">${['dark','light'].map(m=>`<button data-mode="${m}" class="${s.theme==m?'on':''}">${m=='dark'?'Dark':'Light'}</button>`).join('')}</div>`;
-$('main').innerHTML=page=='Dashboard'?dashboard():VIEWS[page]?analytics():page=='Live Activity'?live():page=='Assistant'?assistant():page=='Calendar'?calendar():page=='Settings'?settings():page=='Team'?team():page=='Projects'?projects():list();
+$('nav').innerHTML='<button id="toggle" title="Collapse sidebar">≡</button><img class="logo" src="wordmark.png" alt="Zoomlings"><div class="quickbar"><button id="newtask">+ New task</button><button id="search">Search <kbd>Ctrl K</kbd></button></div><small id="sync" class="down"></small>'+Object.entries(NAV).map(([g,p])=>`<b>${g}</b>`+p.map(n=>`<a tabindex="0" title="${n}" class="${n==page||(n=='Analytics Overview'&&ANALYTICS.includes(page))?'on':''}" data-page="${n}">${icon(n)}<span>${n=='Analytics Overview'?'Analytics':label(n)}</span>${badge(n)}</a>`).join('')).join('')+`<div class="me"><i>${esc((me||'Z')[0].toUpperCase())}</i><div><b>${esc(me||'Signed in')}</b><small>Zoomlings team</small></div><button id="logout" title="Sign out">Sign out</button></div><div class="modes">${['dark','light'].map(m=>`<button data-mode="${m}" class="${s.theme==m?'on':''}">${m=='dark'?'Dark':'Light'}</button>`).join('')}</div>`;
+$('main').innerHTML=page=='Dashboard'?dashboard():VIEWS[page]?analytics():page=='Live Activity'?live():page=='Assistant'?assistant():page=='Calendar'?calendar():page=='Settings'?settings():page=='Team'?team():page=='Projects'?projects():page=='Assets'?assets():list();
 if(page===shown)$('main').classList?.remove('in');if(page!==shown){filterOpen=false;shown=page;const m=$('main');m.classList?.remove('in');void m.offsetWidth;m.classList?.add('in');m.scrollTop=0}
 if(quickAt!==null){const i=$('#quick');i?.focus();i?.setSelectionRange(quickAt,quickAt)}
 if(typing){const i=$('#ask');i?.focus();i?.setSelectionRange(draft.length,draft.length)}}
@@ -183,8 +231,10 @@ return `<label>${l}${o?`<select name="${k}" ${t=='people'?'multiple':''}>${o.map
 const q=n=>dlg.querySelector(n),addStep=()=>{const i=q('#newstep');if(!i.value.trim())return;q('#steps').insertAdjacentHTML('beforeend',stepRow({t:i.value.trim()}));i.value='';i.focus()};
 const read=()=>{const fd=new FormData(q('form'));return Object.fromEntries(SCHEMA[where].map(([k])=>[k,fd.getAll(k).filter(Boolean).join(', ')]))};
 const checks=()=>[...dlg.querySelectorAll('.step-row')].map(d=>`[${d.querySelector('input').checked?'x':' '}] ${d.querySelector('span').textContent}`).join('\n');
+let downOut=false;const outside=e=>{const b=dlg.getBoundingClientRect();return e.target===dlg&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)};
+dlg.onmousedown=e=>downOut=outside(e);
 const was=read(),wasChecks=where=='Tasks'?checks():'';
-dlg.onclick=e=>{if(e.target.id=='addstep')addStep();else if(e.target.dataset.drop!==undefined)e.target.parentNode.remove()};
+dlg.onclick=e=>{if(downOut&&outside(e)){dlg.close('x');return}if(e.target.id=='addstep')addStep();else if(e.target.dataset.drop!==undefined)e.target.parentNode.remove()};
 dlg.onkeydown=e=>{if(e.key=='Enter'&&e.target.id=='newstep'){e.preventDefault();addStep()}else if(e.key=='Enter'&&e.target.id=='newcomment'){e.preventDefault();q('button[value=save]').click()}};
 dlg.returnValue='';dlg.onclose=async()=>{const a=dlg.returnValue;if(a=='save'){
 if(where=='Tasks')addStep();const now=read(),changed={};for(const k in now)if(!x.id||now[k]!==was[k])changed[k]=now[k];
@@ -194,9 +244,11 @@ const at=db[where].findIndex(i=>i.id==x.id),old=latest||db[where][at]||x,n={...o
 if(comment)n.comments=[...lines(old.comments),comment].join('\n');
 if(where=='Projects'&&x.name&&n.name!==x.name)for(const t of db.Tasks)if(t.project==x.name)t.project=n.name;
 at<0?db[where].push(n):db[where][at]=n;note(`${where}: saved ${n.name}`)}
-else if(a=='del'&&confirm('Delete this item?')){db[where]=db[where].filter(i=>i.id!=x.id);note(`${where}: deleted ${x.name}`)}else return;save();render();toast(a=='save'?'Saved':'Deleted')};dlg.showModal()}
+else{if(a=='del')remove(where,x.id);return}save();render();toast('Saved')};dlg.showModal()}
 document.onclick=e=>{const t=e.target.closest('[data-page],[data-edit],button');if(filterOpen&&!e.target.closest('.drop')){filterOpen=false;if(!t){render();return}}if(!t||t.closest('dialog'))return;
+if(t.dataset.area){area=t.dataset.area;kind='';render();return}if(t.dataset.kind!==undefined){kind=t.dataset.kind;render();return}if(t.dataset.get){download(t.dataset.get);return}
 if(t.dataset.month){month=+t.dataset.month?month+ +t.dataset.month:0;render();return}if(t.dataset.open){page=t.dataset.open;query='';render();edit(t.dataset.id);return}
+if(t.id=='check'){updates('check');return}if(t.id=='restart'){restart();return}
 if(t.id=='newtask'){newTask();return}if(t.id=='search'){palette();return}if(t.dataset.new){newTask(t.dataset.new);return}
 if(t.id=='filter'){filterOpen=!filterOpen;render();return}if(t.dataset.f){filt[t.dataset.f]=filt[t.dataset.f]==t.dataset.val?'':t.dataset.val;filterOpen=false;render();return}if(t.dataset.view){view=t.dataset.view;render();return}
 if(t.id=='send'){ask(draft);$('#ask')?.focus()}else if(t.dataset.ask){ask(t.dataset.ask)}else if(t.id=='clear'){chat=[];render()}
@@ -212,8 +264,8 @@ if(e.key=='Escape'&&filterOpen){filterOpen=false;render();return}
 if(e.key=='c'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&!$('dialog').open&&!$('#palette').open){e.preventDefault();newTask();return}
 if(e.key=='Enter'&&(e.target.dataset.page||e.target.classList.contains('card')))e.target.click()};
 document.oninput=e=>{if(e.target.id=='cmd'){results(e.target.value);return}if(e.target.id=='ask')draft=e.target.value;if(e.target.id=='quick')quick=e.target.value;if(e.target.id=='q'){query=e.target.value;render();const q=$('#q');q.focus();q.setSelectionRange(query.length,query.length)}};
-document.onchange=async e=>{const {id,value,files}=e.target;if(id=='cmd')return;if(id=='range')range=+value;else if(['theme','accent','mini','notify'].includes(id)){db.settings[id]=id=='mini'?!!value:value;save()}
-else if(id=='import'){try{const d=JSON.parse(await files[0].text());if(!d.settings||!Array.isArray(d.log)||!Object.keys(SCHEMA).every(k=>Array.isArray(d[k])))throw 0;if(!confirm('Replace ALL shared data with this backup? This affects both of you.'))return;Object.keys(SCHEMA).forEach(k=>db[k]=d[k]);Object.assign(db.settings,d.settings);db.log=d.log;save()}catch{return alert('That file is not a Zoomlings backup.')}}else return;render()};
+document.onchange=async e=>{const {id,value,files}=e.target;if(id=='cmd')return;if(id=='upload'){upload([...files]);return}if(id=='range')range=+value;else if(['theme','accent','mini','notify'].includes(id)){db.settings[id]=id=='mini'?!!value:value;save()}
+else if(id=='import'){try{const d=JSON.parse(await files[0].text());if(!d.settings||!Array.isArray(d.log)||!Object.keys(SCHEMA).every(k=>k=='Assets'||Array.isArray(d[k])))throw 0;if(!confirm('Replace ALL shared data with this backup? This affects both of you.'))return;Object.keys(SCHEMA).forEach(k=>{if(k!='Assets')db[k]=d[k]});Object.assign(db.settings,d.settings);db.log=d.log;save()}catch{return alert('That file is not a Zoomlings backup.')}}else return;render()};
 let drag;document.ondragstart=e=>drag=e.target.dataset.edit;document.ondragover=e=>{if(e.target.closest('.col'))e.preventDefault()};
 document.ondrop=e=>{const c=e.target.closest('.col'),x=db.Tasks.find(i=>i.id==drag);if(c&&x){x.status=c.dataset.status;note(`${x.name} moved to ${x.status}`);save();render()}};
 setInterval(()=>{if(page=='Live Activity')render()},3000);render();pull();window.store.me?.().then(n=>{me=n;render()}).catch(()=>{});setInterval(pull,5000);setTimeout(notify,8000);setInterval(notify,60000);

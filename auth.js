@@ -20,6 +20,14 @@ exports.login=async open=>{if(url.includes('YOUR-PROJECT'))throw Error('Fill in 
 };
 exports.me=async()=>{await fresh();const m=(await call('/auth/v1/user')).user_metadata||{};return m.custom_claims?.global_name||m.full_name||m.name||''};
 exports.logout=async()=>{try{await call('/auth/v1/logout?scope=local',{method:'POST'})}catch{}session=null};
+const file=async(method,path,body,type)=>{await fresh();const r=await fetch(url+'/storage/v1/object/'+path,{method,body,headers:{apikey:key,Authorization:'Bearer '+session.access_token,...(type&&{'Content-Type':type})}});
+ if(!r.ok)throw Error((await r.json().catch(()=>({}))).message||'Request failed ('+r.status+')');return r};
+const safe=p=>{if(!/^[a-z0-9-]+(\.[a-z0-9]+)?$/i.test(p))throw Error('Bad file path');return p};
+exports.upload=async({path,mime,bytes})=>{await file('POST','files/'+safe(path),bytes,mime||'application/octet-stream')};
+exports.fetchFile=async path=>Buffer.from(await (await file('GET','authenticated/files/'+safe(path))).arrayBuffer());
+exports.removeFile=async path=>{await file('DELETE','files/'+safe(path))};
+exports.token=()=>session?.refresh_token;
+exports.resume=async t=>{session={refresh_token:t,expires:0};await fresh();if(!await call('/rest/v1/rpc/is_allowed',{method:'POST',body:{}})){session=null;throw Error('No access')}};
 const PRIVATE=['My Tasks','Notes'];
 exports.ask=async({messages,today})=>{await fresh();return (await call('/functions/v1/assistant',{method:'POST',body:{messages,today}})).text};
 exports.pull=async()=>{await fresh();return call('/rest/v1/items?select=collection,id,data&deleted=is.false&order=id&limit=1000')};
