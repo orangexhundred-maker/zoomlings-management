@@ -2,6 +2,8 @@ const {app,BrowserWindow,ipcMain,Menu,shell,dialog,Tray,nativeImage,safeStorage,
 app.on('web-contents-created',(e,w)=>{w.on('will-navigate',ev=>ev.preventDefault());w.setWindowOpenHandler(()=>({action:'deny'}))});
 const today=new Date(),seasonIcon=today.getMonth()==11||(today.getMonth()==0&&today.getDate()<=6)?'icon-xmas.png':'icon.png';
 if(!app.requestSingleInstanceLock())app.quit();else app.whenReady().then(()=>{Menu.setApplicationMenu(null);app.setAppUserModelId('local.studiodesk');
+// Lets the Open app button in Discord bring the app up
+if(app.isPackaged)app.setAsDefaultProtocolClient('zoomlings');
 // Left by an update: come back the way the window was, without popping up over what you are doing
 const after=path.join(app.getPath('userData'),'after-update');let was='';
 try{was=fs.readFileSync(after,'utf8');fs.unlinkSync(after)}catch{}
@@ -17,7 +19,7 @@ let quitting=false;const show=()=>{if(win.isMinimized())win.restore();win.show()
 const tray=new Tray(nativeImage.createFromPath(path.join(__dirname,seasonIcon)).resize({width:16}));
 tray.setToolTip('Zoomlings Management');tray.setContextMenu(Menu.buildFromTemplate([{label:'Open',click:show},{label:'Quit',click:()=>app.quit()}]));tray.on('click',show);
 if(was=='minimized')win.minimize();
-win.on('close',e=>{if(!quitting){e.preventDefault();win.hide()}});app.on('before-quit',()=>{quitting=true});app.on('second-instance',show);
+win.on('close',e=>{if(!quitting){e.preventDefault();win.hide()}});app.on('before-quit',()=>{quitting=true});app.on('second-instance',()=>{show();win.setAlwaysOnTop(true);win.setAlwaysOnTop(false)});
 const handle=(n,f)=>ipcMain.handle(n,async(e,a)=>{if(!e.senderFrame.url.startsWith('file:'))throw Error('Blocked');return f(a)});
 handle('login',async()=>{await api.login(u=>shell.openExternal(u));await win.loadFile('index.html');
 if(win.isMinimized())win.restore();win.setAlwaysOnTop(true);win.show();win.focus();win.setAlwaysOnTop(false)});
