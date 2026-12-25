@@ -166,11 +166,11 @@ return head(`<input id="q" placeholder="Search files" value="${esc(query)}">`)+`
 async function upload(files){uploading=true;render();const to={area,type:kind||'Other'};
 for(const f of files){try{if(f.size>52428800)throw Error('over 50 MB');const path=crypto.randomUUID()+(f.name.match(/\.[a-z0-9]{1,8}$/i)?.[0]||'');
 await window.store.upload({path,mime:f.type,bytes:new Uint8Array(await f.arrayBuffer())});db.Assets.push({id:Date.now(),name:f.name,...to,size:String(f.size),path,by:me,date:iso(0)});note('Uploaded '+f.name);save()}
-catch(e){alert(f.name+' did not upload: '+e.message.replace(/^.*Error: /,''))}}
+catch(e){warn(f.name+' did not upload: '+e.message.replace(/^.*Error: /,''))}}
 uploading=false;render()}
-const download=async id=>{const x=db.Assets.find(a=>a.id==id);if(!x)return;try{if(await window.store.download({path:x.path,name:x.name}))toast('Downloaded')}catch(e){alert('Download failed: '+e.message.replace(/^.*Error: /,''))}};
-async function remove(where,id){const x=db[where].find(i=>i.id==id);if(!x||!confirm(`Delete "${x.name}"? This affects both of you.`))return;
-if(where=='Assets')try{await window.store.removeFile(x.path)}catch(e){alert('Could not delete the file: '+e.message.replace(/^.*Error: /,''));return}
+const download=async id=>{const x=db.Assets.find(a=>a.id==id);if(!x)return;try{if(await window.store.download({path:x.path,name:x.name}))toast('Downloaded')}catch(e){warn('Download failed: '+e.message.replace(/^.*Error: /,''))}};
+async function remove(where,id){const x=db[where].find(i=>i.id==id);if(!x||!await sure(`Delete "${x.name}"? This affects both of you.`))return;
+if(where=='Assets')try{await window.store.removeFile(x.path)}catch(e){warn('Could not delete the file: '+e.message.replace(/^.*Error: /,''));return}
 db[where]=db[where].filter(i=>i.id!=id);note(`${where}: deleted ${x.name}`);save();render();toast('Deleted')}
 
 // Updates: restart by itself once downloaded, but never while you are in the middle of something
@@ -181,6 +181,10 @@ async function updates(action){if(!window.store.update)return;const before=JSON.
 if(page=='Settings'&&JSON.stringify(upd)!==before)render()}
 const restart=async()=>{await chain;if($('#sync').textContent)return toast('Waiting to sync before updating');updates('install')};
 setInterval(async()=>{await updates();if(upd.state!='ready'||!idle()){wait=10;return}if(wait==10)toast('Update ready, restarting in 10 seconds');if(--wait<=0){wait=10;restart()}},1000);
+
+const sure=text=>new Promise(done=>{const d=document.createElement('dialog');d.innerHTML='<form method="dialog"><p></p><br><button value="yes" id="go">Yes</button> <button value="no" autofocus>Cancel</button></form>';
+d.querySelector('p').textContent=text;d.onclose=()=>{d.remove();done(d.returnValue=='yes')};document.body.append(d);d.showModal()});
+const warn=text=>{const t=$('#toast');t.textContent=text;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),6000)};
 
 // Right-click menu
 const closeMenu=()=>$('#ctx')?.remove();
@@ -265,7 +269,7 @@ if(e.key=='c'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|TEXTAREA|SELECT/.test(
 if(e.key=='Enter'&&(e.target.dataset.page||e.target.classList.contains('card')))e.target.click()};
 document.oninput=e=>{if(e.target.id=='cmd'){results(e.target.value);return}if(e.target.id=='ask')draft=e.target.value;if(e.target.id=='quick')quick=e.target.value;if(e.target.id=='q'){query=e.target.value;render();const q=$('#q');q.focus();q.setSelectionRange(query.length,query.length)}};
 document.onchange=async e=>{const {id,value,files}=e.target;if(id=='cmd')return;if(id=='upload'){upload([...files]);return}if(id=='range')range=+value;else if(['theme','accent','mini','notify'].includes(id)){db.settings[id]=id=='mini'?!!value:value;save()}
-else if(id=='import'){try{const d=JSON.parse(await files[0].text());if(!d.settings||!Array.isArray(d.log)||!Object.keys(SCHEMA).every(k=>k=='Assets'||Array.isArray(d[k])))throw 0;if(!confirm('Replace ALL shared data with this backup? This affects both of you.'))return;Object.keys(SCHEMA).forEach(k=>{if(k!='Assets')db[k]=d[k]});Object.assign(db.settings,d.settings);db.log=d.log;save()}catch{return alert('That file is not a Zoomlings backup.')}}else return;render()};
+else if(id=='import'){try{const d=JSON.parse(await files[0].text());if(!d.settings||!Array.isArray(d.log)||!Object.keys(SCHEMA).every(k=>k=='Assets'||Array.isArray(d[k])))throw 0;if(!await sure('Replace ALL shared data with this backup? This affects both of you.'))return;Object.keys(SCHEMA).forEach(k=>{if(k!='Assets')db[k]=d[k]});Object.assign(db.settings,d.settings);db.log=d.log;save()}catch{return warn('That file is not a Zoomlings backup.')}}else return;render()};
 let drag;document.ondragstart=e=>drag=e.target.dataset.edit;document.ondragover=e=>{if(e.target.closest('.col'))e.preventDefault()};
 document.ondrop=e=>{const c=e.target.closest('.col'),x=db.Tasks.find(i=>i.id==drag);if(c&&x){x.status=c.dataset.status;note(`${x.name} moved to ${x.status}`);save();render()}};
 setInterval(()=>{if(page=='Live Activity')render()},3000);render();pull();window.store.me?.().then(n=>{me=n;render()}).catch(()=>{});setInterval(pull,5000);setTimeout(notify,8000);setInterval(notify,60000);
