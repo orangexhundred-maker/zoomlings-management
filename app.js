@@ -35,7 +35,7 @@ const LEADS=['hundred','oranges'];db.Team=LEADS.map(name=>({name,role:'Project L
 const rows=()=>new Map(COLLECTIONS.flatMap(c=>db[c].map(x=>[c+'/'+x.id,{collection:c,id:Number(x.id),data:x}])));
 const snap=m=>new Map([...m].map(([k,r])=>[k,JSON.stringify(r.data)]));
 // Safer syncing: read the latest copy first, then combine both people's changes field by field
-const LISTS=['checklist','comments','images'],lineKey=l=>l.replace(/^\[[ x]\]\s*/i,'');
+const LISTS=['checklist','comments','images','cars'],lineKey=l=>l.replace(/^\[[ x]\]\s*/i,'');
 function mergeLines(was,mine,theirs){const w=lines(was),m=lines(mine),find=(a,l)=>a.find(x=>lineKey(x)==lineKey(l));
 const out=lines(theirs).filter(l=>!(find(w,l)&&!find(m,l))).map(l=>{const a=find(m,l),b=find(w,l);return a&&a!==b?a:l});
 for(const l of m)if(!find(w,l)&&!find(out,l))out.push(l);return out.join('\n')}
@@ -261,6 +261,11 @@ if(db.Players.some(p=>p.id==id))return;db.Players.push({id,name:f?.name||'Player
 async function wipe(id){const asked=db.Players.find(x=>x.id==id);if(!asked||!await sure(`Wipe all data for "${asked.name}"? Their saved game data is reset. Roblox details, game passes and play history stay.`))return;
 const p=db.Players.find(x=>x.id==id);if(!p)return;const old={...p};Object.assign(p,Object.fromEntries(SCHEMA.Players.filter(([k])=>!LOCKED.includes(k)&&k!='notes').map(([k])=>[k,STATS.includes(k)?'0':''])));note('Wiped '+old.name);save();render();
 toast('Data wiped',['Undo',()=>{const now=db.Players.find(x=>x.id==id);if(now){Object.assign(now,old);save();render()}}])}
+// Sample car names until the game's real list is connected
+const CARS=['Starter Kart','Drift Racer','Muscle Car','Super Sport','Rally Truck'];
+const WHOLE=['coins','racesWon','racesPlayed','level','xp','winStreak'];
+const catalogue=()=>[...new Set([...CARS,...db.Players.flatMap(p=>lines(p.cars))])];
+const garage=()=>'<small>Garage</small><div id="garage"></div>';
 const playerTop=x=>`<div class="who">${faceBox(x)}<div><h3>${esc(x.name)}</h3><small>User ID ${x.id}${face(x.id)?.username?' · @'+esc(face(x.id).username):''}</small></div></div>${tiles([['Leaderboard','#'+rank(x)],['Win rate',+x.racesPlayed?Math.round(x.racesWon/x.racesPlayed*100)+'%':'No races'],['Playtime',hours(x.playtime)],['Average session',session(x.playtime,x.sessions)],['Sessions',fmt(+x.sessions||0)]])}
 <p class="locked"><small>First joined: ${esc(nice(x.joined)||'Not yet')} · Last seen: ${esc(nice(x.seen)||'Not yet')} · Game passes: ${esc(lines(x.passes).join(', ')||'None')}</small></p><small>Game data you can edit</small>`;
 // Your own profile as the first example, added once
@@ -330,9 +335,9 @@ const extras=x=>`<small>Checklist</small><div id="steps">${steps(x.checklist).ma
 const shots=new Map();
 const thumb=async(img,path)=>{try{if(!shots.has(path))shots.set(path,await window.store.image(path));img.src=shots.get(path)}catch{img.alt='Image could not load'}};
 function edit(id,preset,where=page){const x={...(db[where].find(i=>i.id==id)||preset||{})},dlg=$('dialog');if(dlg.open)return;
-const fields=where=='Players'?SCHEMA.Players.filter(f=>!LOCKED.includes(f[0])):SCHEMA[where];
+const fields=where=='Players'?SCHEMA.Players.filter(f=>!LOCKED.includes(f[0])&&!['car','cars'].includes(f[0])):SCHEMA[where];
 dlg.innerHTML=`<form method="dialog">${where=='Players'?playerTop(x)+'<div class="grid">':''}${fields.map(([k,l,t],i)=>{const v=esc(x[k]),o=t=='project'?['',...db.Projects.map(p=>p.name)]:t=='release'?[['','None'],...db.Releases.filter(r=>r.status!='Released'||r.id==x.release).map(r=>[String(r.id),r.name])]:t=='person'||t=='people'?['',...db.Team.map(m=>m.name)]:Array.isArray(t)?t:null;
-return `<label>${l}${o?`<select name="${k}" ${t=='people'?'multiple':''}>${o.map(n=>{const [val,text]=Array.isArray(n)?n:[n,n];return `<option value="${esc(val)}" ${String(x[k]??'').split(', ').includes(val)?'selected':''}>${esc(text)}</option>`}).join('')}</select>`:t=='area'?`<textarea name="${k}">${v}</textarea>`:`<input name="${k}" type="${t||'text'}" value="${v}" ${i||where=='Players'?'':'required pattern=".*\\S.*"'} ${t=='number'?'min="0" step="any"'+(k=='progress'?' max="100"':''):''}>`}</label>`}).join('')}${where=='Players'?'</div>':''}${where=='Tasks'?extras(x):''}<button value="save">Save</button> <button value="x" formnovalidate>Cancel</button> ${x.id?'<button value="del" formnovalidate>Delete</button>':''}${where=='Players'?' <button value="wipe" class="down" formnovalidate>Wipe data</button>':''}</form>`;
+return `<label>${l}${o?`<select name="${k}" ${t=='people'?'multiple':''}>${o.map(n=>{const [val,text]=Array.isArray(n)?n:[n,n];return `<option value="${esc(val)}" ${String(x[k]??'').split(', ').includes(val)?'selected':''}>${esc(text)}</option>`}).join('')}</select>`:t=='area'?`<textarea name="${k}">${v}</textarea>`:`<input name="${k}" type="${t||'text'}" value="${v}" ${i||where=='Players'?'':'required pattern=".*\\S.*"'} ${t=='number'?`min="0" step="${WHOLE.includes(k)?1:'any'}"`+(k=='progress'?' max="100"':'')+(where=='Players'?' required':''):''}>`}</label>`}).join('')}${where=='Players'?'</div>'+garage():''}${where=='Tasks'?extras(x):''}<div class="buttons"><button value="save">Save</button> <button value="x" formnovalidate>Cancel</button> ${x.id?'<button value="del" formnovalidate>Delete</button>':''}${where=='Players'?' <button value="wipe" class="down" formnovalidate>Wipe data</button>':''}</div></form>`;
 const q=n=>dlg.querySelector(n),addStep=()=>{const i=q('#newstep');if(!i.value.trim())return;q('#steps').insertAdjacentHTML('beforeend',stepRow({t:i.value.trim()}));i.value='';i.focus()};
 // Screenshots upload straight away; anything not kept is removed when the box closes
 let images=lines(x.images),added=[],sending=0,closed=false;
@@ -343,6 +348,17 @@ const path=crypto.randomUUID()+'.'+f.type.split('/')[1];sending++;q('button[valu
 try{await window.store.upload({path,mime:f.type,bytes:new Uint8Array(await f.arrayBuffer())});if(closed)drop([path]);else{images.push(path);added.push(path)}}
 catch(e){warn('Image did not upload: '+e.message.replace(/^.*Error: /,''))}
 sending--;if(!closed){q('button[value=save]').disabled=sending>0;drawShots()}}}
+// Garage: give or take cars. Nothing changes until Save.
+let owned=lines(x.cars),equipped=owned.includes(x.car)?x.car:'';
+const option=(v,t,on)=>`<option value="${esc(v)}" ${on?'selected':''}>${esc(t)}</option>`;
+const drawGarage=()=>{const spare=catalogue().filter(c=>!owned.includes(c));
+q('#garage').innerHTML=`<label>Equipped car<select id="equip">${option('','None',!equipped)}${owned.map(c=>option(c,c,c==equipped)).join('')}</select></label>${owned.map(c=>`<div class="step-row"><span>${esc(c)}</span><button type="button" data-takecar="${esc(c)}">Remove</button></div>`).join('')||'<p><small>No cars owned.</small></p>'}${spare.length?`<label>Give a car<select id="give">${option('','Choose a car…',true)}${spare.map(c=>option(c,c)).join('')}</select></label>`:''}`;
+q('#equip').onchange=e=>{equipped=e.target.value};const give=q('#give');if(give)give.onchange=()=>{if(give.value){owned.push(give.value);drawGarage()}}};
+const sense=()=>{const f=n=>q(`[name=${n}]`),won=+f('racesWon').value;
+f('racesWon').setCustomValidity(won>+f('racesPlayed').value?'Races won cannot be more than races played.':'');
+f('winStreak').setCustomValidity(+f('winStreak').value>won?'Win streak cannot be more than races won.':'')};
+if(where=='Players'){drawGarage();sense()}
+q('form').oninput=where=='Players'?sense:null;
 if(where=='Tasks'){drawShots();q('#shot').onchange=e=>{e.stopPropagation();attach([...e.target.files]);e.target.value=''}}
 dlg.onpaste=where=='Tasks'?e=>{const files=[...e.clipboardData.files].filter(f=>f.type.startsWith('image/'));if(files.length){e.preventDefault();attach(files)}}:null;
 const read=()=>{const fd=new FormData(q('form'));return Object.fromEntries(fields.map(([k])=>[k,fd.getAll(k).filter(Boolean).join(', ').trim()]))};
@@ -350,15 +366,16 @@ const checks=()=>[...dlg.querySelectorAll('.step-row')].map(d=>`[${d.querySelect
 let downOut=false;const outside=e=>{const b=dlg.getBoundingClientRect();return e.target===dlg&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)};
 dlg.onmousedown=e=>{downOut=outside(e)};
 const was=read(),wasChecks=where=='Tasks'?checks():'';
-dlg.onclick=e=>{if(downOut&&outside(e)){dlg.close('x');return}if(e.target.id=='addstep')addStep();else if(e.target.dataset.drop!==undefined)e.target.parentNode.remove();else if(e.target.dataset.unimg){images=images.filter(p=>p!==e.target.dataset.unimg);drawShots()}};
+dlg.onclick=e=>{if(downOut&&outside(e)){dlg.close('x');return}if(e.target.id=='addstep')addStep();else if(e.target.dataset.drop!==undefined)e.target.parentNode.remove();else if(e.target.dataset.takecar){const c=e.target.dataset.takecar;owned=owned.filter(o=>o!==c);if(equipped==c)equipped='';drawGarage()}else if(e.target.dataset.unimg){images=images.filter(p=>p!==e.target.dataset.unimg);drawShots()}};
 dlg.onkeydown=e=>{if(e.key=='Enter'&&e.target.id=='newstep'){e.preventDefault();addStep()}else if(e.key=='Enter'&&e.target.id=='newcomment'){e.preventDefault();q('button[value=save]').click()}};
 dlg.returnValue='';dlg.onclose=async()=>{closed=true;const a=dlg.returnValue;if(a!='save'){drop(added);if(a=='del')remove(where,x.id);if(a=='wipe')wipe(x.id);return}
 if(where=='Tasks')addStep();const now=read(),changed={};for(const k in now)if(!x.id||now[k]!==was[k])changed[k]=now[k];
 let comment='';if(where=='Tasks'){const c=checks();if(c!==wasChecks)changed.checklist=c;if(images.join('\n')!==lines(x.images).join('\n'))changed.images=images.join('\n');const t=q('#newcomment').value.trim();if(t)comment=`${me||'Someone'} (${nice(iso(0))}): ${t}`}
+if(where=='Players'){if(owned.join('\n')!==lines(x.cars).join('\n'))changed.cars=owned.join('\n');if(equipped!==(x.car||''))changed.car=equipped}
 const removed=lines(x.images).filter(p=>!images.includes(p));
 let latest,checked=false;if(x.id)try{await chain;latest=(await window.store.pull()).find(r=>r.collection==where&&r.id==x.id)?.data;checked=true}catch{}
 if(checked&&!latest){drop(added);toast('The other person deleted this. It is in Trash.',null,6000);pull();return}
-const at=db[where].findIndex(i=>i.id==x.id),before=latest||db[where][at],n=x.id?merge(x,{...x,...changed},before||x):{...x,...changed,id:uid()};n.id=x.id||n.id;
+const at=db[where].findIndex(i=>i.id==x.id),before=latest||db[where][at],n=x.id?merge(x,{...x,...changed},before||x):{...x,...changed,id:uid()};n.id=x.id||n.id;if(where=='Players'&&n.car&&!lines(n.cars).includes(n.car))n.car='';
 if(comment)n.comments=[...lines(n.comments),comment].join('\n');
 if(where=='Projects'&&x.name&&n.name!==x.name)for(const t of db.Tasks)if(t.project==x.name)t.project=n.name;
 at<0?db[where].push(n):db[where][at]=n;if(where=='Tasks')report(x.id?before||x:null,n);note(`${where}: saved ${n.name}`);
